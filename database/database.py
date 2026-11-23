@@ -13,18 +13,16 @@ POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 if POSTGRES:
     import psycopg
     from psycopg.rows import dict_row
-    from psycopg_pool import ConnectionPool
+    from psycopg_pool import ConnectionPool, PoolTimeout
     IntegrityError = (sqlite3.IntegrityError, psycopg.IntegrityError)
     # A new connection to Neon costs about half a second and a page asks for up to eight, so they're
-    # kept open and reused. check= replaces one Neon dropped while idle; no prepared statements,
-    # which Neon's pooler may not keep between uses.
-    # A connection the network dropped silently would make the next query wait forever, so every
-    # socket has a connect timeout and TCP keepalives, and gives up after 10 s without an answer.
-    POOL = ConnectionPool(DATABASE_URL, min_size=1, max_size=8, max_idle=60, open=True,
-                          kwargs={"row_factory": dict_row, "prepare_threshold": None,
-                                  "connect_timeout": 5, "keepalives": 1, "keepalives_idle": 20,
-                                  "keepalives_interval": 5, "keepalives_count": 3, "tcp_user_timeout": 10000},
-                          check=ConnectionPool.check_connection)
+    # reused while active, then closed (min_size=0, max_idle=45) before Neon auto-suspends (~5 min)
+    # so idle sockets don't turn stale. connect_timeout=10 covers Neon's cold wake-up.
+    _PG_KWARGS = {"row_factory": dict_row, "prepare_threshold": None,
+                  "connect_timeout": 10, "keepalives": 1, "keepalives_idle": 10,
+                  "keepalives_interval": 3, "keepalives_count": 3, "tcp_user_timeout": 5000}
+    POOL = ConnectionPool(DATABASE_URL, min_size=0, max_size=16, max_idle=45, reconnect_timeout=30,
+                          open=True, kwargs=_PG_KWARGS, check=ConnectionPool.check_connection)
 else:
     IntegrityError = sqlite3.IntegrityError
 
@@ -68,7 +66,12 @@ class Result:
 class PostgresDB:
     """the slice of sqlite3.Connection this file uses, on a Postgres connection from the pool"""
     def __init__(self):
-        self.conn = POOL.getconn()
+        try:
+            self.conn = POOL.getconn(timeout=10)
+            self._direct = False
+        except PoolTimeout:
+            self.conn = psycopg.connect(DATABASE_URL, **_PG_KWARGS)
+            self._direct = True
     def execute(self, sql, params=()):
         if sql.strip().upper() == "BEGIN IMMEDIATE":
             return Result(self.conn.cursor())   # Postgres opens the transaction by itself
@@ -88,7 +91,11 @@ class PostgresDB:
                 self.conn.execute(translate(statement))
     def commit(self): self.conn.commit()
     def rollback(self): self.conn.rollback()
-    def close(self): POOL.putconn(self.conn)   # back to the pool, not closed
+    def close(self):
+        if getattr(self, "_direct", False):
+            self.conn.close()
+        else:
+            POOL.putconn(self.conn)   # back to the pool, not closed
 
 #helper to get the database and enable references (foreign keys) properly
 def connect():
@@ -263,8 +270,12 @@ def getOrCreateGoogleUser(sub, name, email, email_verified=False):
 def ping():
     """Raises unless the database answers within a few seconds (for /healthz)."""
     if POSTGRES:
-        with POOL.connection(timeout=5) as conn:
-            conn.execute("SELECT 1")
+        try:
+            with POOL.connection(timeout=5) as conn:
+                conn.execute("SELECT 1")
+        except PoolTimeout:
+            with psycopg.connect(DATABASE_URL, **_PG_KWARGS) as conn:
+                conn.execute("SELECT 1")
     else:
         with get_db() as database:
             database.execute("SELECT 1")
@@ -630,9 +641,10 @@ GUEST_HOURS = 24
 
 def copyStarterPieces(user_id):
     """Copies the starter pieces and their passages into user_id's library."""
+    starter = starterUser()   # resolve before opening a second connection
     with get_db() as database:
         for p in database.execute(
-            "SELECT id, title, composer, bpm, midi, xml FROM Pieces WHERE user_id = ? ORDER BY id", (starterUser(),)
+            "SELECT id, title, composer, bpm, midi, xml FROM Pieces WHERE user_id = ? ORDER BY id", (starter,)
         ).fetchall():
             new = database.execute(
                 "INSERT INTO Pieces (user_id, title, composer, bpm, midi, xml) VALUES (?, ?, ?, ?, ?, ?)",

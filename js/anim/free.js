@@ -1,11 +1,12 @@
 /* The same receipt, again. It arrives as it was left on slide 2: four lines, $208.98.
-   Press 1: one line at a time is struck out and printed again as what the app gives instead, and its
-            price rolls down to $0.00. The total falls with them.
-   Press 2: the total lands, and one line says what a page costs on our side. */
+   One press: a line at a time is struck out and printed again as what the app gives instead, and its
+   price rolls down to $0.00. The total falls with them, lands on zero with a chord, and one line
+   says what a page costs on our side. */
 import { W, H, makeCanvas, ease, clamp, lerp, Loop, Tweens, PAPER, INK, SOFT, kicker, label, ft, zone, sm } from './util.js';
-import { BILL, money } from './tnp.js';
+import { BILL, money, play } from './tnp.js';
+import { sfx } from './sfx.js';
 
-const OURS = ['Your own sheet music', 'No trial, no card', 'Listen and loop', 'Auto-mark and the coach'];
+const OURS = ['Your own sheet music', 'Free, no card needed', 'Listen and loop', 'Auto-mark and the coach'];
 const RW = 760, RX = (W - RW) / 2, RY = 168, LH = 86, TOP = RY + 112;
 const DARK = '#0a0a0b', GREY = '#55554f';
 
@@ -58,15 +59,21 @@ export default function free(host, opts, env) {
     ctx.restore();
   }
   const loop = new Loop(draw);
-  function set(n) { tw.clear(); timers = []; Object.assign(S, { in: 1, ln: BILL.map(() => +(n >= 1)), head: +(n >= 1), big: +(n >= 2), note: +(n >= 2) }); }
+  let stop = () => {};
+  function set(n) { tw.clear(); timers = []; stop(); Object.assign(S, { in: 1, ln: BILL.map(() => +(n >= 1)), head: +(n >= 1), big: +(n >= 1), note: +(n >= 1) }); }
   return {
     enter(step) { resize(); set(step); if (step === 0) { S.in = 0; tw.to(S, { in: 1 }, 1.1, ease.linear); } loop.start(); },
     step(n, dir) {
       if (dir < 0) return set(n);
-      if (n === 1) { tw.to(S, { head: 1 }, 0.6, ease.linear); BILL.forEach((_, i) => later(200 + i * 620, () => tw.to(S.ln, { [i]: 1 }, 1.5, ease.linear))); }
-      if (n === 2) { tw.to(S, { big: 1 }, 1.0); later(500, () => tw.to(S, { note: 1 }, 0.6, ease.linear)); }
+      if (n === 1) {
+        tw.to(S, { head: 1 }, 0.6, ease.linear);
+        BILL.forEach((_, i) => later(200 + i * 900, () => { tw.to(S.ln, { [i]: 1 }, 1.5, ease.linear); sfx.print(7, 0.9); }));
+        later(200 + 3 * 900 + 1700, () => { tw.to(S, { big: 1 }, 1.0); stop(); stop = play([{ midi: [50, 57, 62, 66], q: 4 }], 60, { gain: 0.32, ring: 1.6 }); });   // zero, and a D major chord
+        later(200 + 3 * 900 + 2500, () => tw.to(S, { note: 1 }, 0.6, ease.linear));
+      }
     },
-    leave() { timers = []; loop.stop(); },
+    leave() { timers = []; stop(); loop.stop(); },
     replay() { this.enter(0); },
+    mute() { stop(); },
   };
 }

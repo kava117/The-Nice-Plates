@@ -61,7 +61,6 @@
   };
   var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   var lerp = (a, b, t) => a + (b - a) * t;
-  var dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   var FRAME = 0;
   function nextFrame() {
     FRAME++;
@@ -70,9 +69,9 @@
     if (!window.__AUDIT) return;
     const a = ctx.globalAlpha;
     if (a < 0.05) return;
-    const B = window.__boxes = window.__boxes || [];
-    B.push({ f: FRAME, kind, x, y, w, h, a, ...meta });
-    if (B.length > 4e3) B.splice(0, 2e3);
+    const B2 = window.__boxes = window.__boxes || [];
+    B2.push({ f: FRAME, kind, x, y, w, h, a, ...meta });
+    if (B2.length > 4e3) B2.splice(0, 2e3);
   }
   function textBox(ctx, str, x, y, meta) {
     if (!window.__AUDIT) return;
@@ -150,9 +149,9 @@
         (window.__loops = window.__loops || /* @__PURE__ */ new Set()).add(this);
         return;
       }
-      const tick2 = (now) => {
+      const tick = (now) => {
         if (!this.running) return;
-        this._raf = requestAnimationFrame(tick2);
+        this._raf = requestAnimationFrame(tick);
         const dt = this._last == null ? 0 : Math.max(0, Math.min(navigator.webdriver ? 2 : 0.1, (now - this._last) / 1e3));
         this._last = now;
         this.t += dt;
@@ -166,7 +165,7 @@
           }
         }
       };
-      this._raf = requestAnimationFrame(tick2);
+      this._raf = requestAnimationFrame(tick);
     }
     manual(dt) {
       this.t += dt;
@@ -236,28 +235,6 @@
     const u = clamp((x - a) / (b - a || 1e-6), 0, 1);
     return u * u * (3 - 2 * u);
   };
-  function tick(ctx, x, y, s, p, color = INK, lw = 2.2) {
-    if (p <= 0) return;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = lw;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    const a = { x: x - s * 0.45, y: y + s * 0.02 }, b = { x: x - s * 0.12, y: y + s * 0.36 }, c = { x: x + s * 0.5, y: y - s * 0.36 };
-    const L1 = dist(a, b), L2 = dist(b, c), L3 = (L1 + L2) * p;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    if (L3 <= L1) {
-      const f = L3 / L1;
-      ctx.lineTo(lerp(a.x, b.x, f), lerp(a.y, b.y, f));
-    } else {
-      ctx.lineTo(b.x, b.y);
-      const f = (L3 - L1) / L2;
-      ctx.lineTo(lerp(b.x, c.x, f), lerp(b.y, c.y, f));
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
   function cross(ctx, x, y, s, p, color = RED, lw = 2.4) {
     if (p <= 0) return;
     ctx.save();
@@ -417,17 +394,17 @@
       const found = [];
       [-2, 2].forEach((off) => {
         const y = Math.round((n.y + off) * 2);
-        let best = null, run = null, lo = 1e9, hi = -1;
+        let best = null, run2 = null, lo = 1e9, hi = -1;
         const close = () => {
-          if (!run) return;
-          const len = (run.b - run.a) / 2;
-          if (len >= 7 && len <= 18 && (!best || len > best.len)) best = { c: (run.a + run.b) / 4, len };
-          run = null;
+          if (!run2) return;
+          const len = (run2.b - run2.a) / 2;
+          if (len >= 7 && len <= 18 && (!best || len > best.len)) best = { c: (run2.a + run2.b) / 4, len };
+          run2 = null;
         };
         for (let x = Math.round((n.x - 22) * 2); x <= Math.round((n.x + 12) * 2); x++) {
           if (on(x, y)) {
-            if (!run) run = { a: x, b: x };
-            run.b = x;
+            if (!run2) run2 = { a: x, b: x };
+            run2.b = x;
             if (x >= (n.x - 12) * 2 && x <= (n.x + 9) * 2) {
               lo = Math.min(lo, x);
               hi = Math.max(hi, x);
@@ -473,102 +450,138 @@
       return { c, w, h };
     }));
   }
-  function glyphs(sc, k, up = 34) {
-    const S = sc.sys[k], y0 = Math.floor(S.top - up), hh = up + 78, x0 = Math.floor(sc.x0 - 4), ww = Math.ceil(sc.x1 - sc.x0 + 8);
-    const c = document.createElement("canvas");
-    c.width = ww * 2;
-    c.height = hh * 2;
-    const g = c.getContext("2d", { willReadFrequently: true });
-    g.drawImage(sc.img, x0 * RS, y0 * RS, ww * RS, hh * RS, 0, 0, ww * 2, hh * 2);
-    const d = g.getImageData(0, 0, ww * 2, hh * 2).data, on = (x, y) => d[(y * ww * 2 + x) * 4 + 3] > 90;
-    const rowFill = [];
-    for (let y = 0; y < hh * 2; y++) {
-      let n = 0;
-      for (let x = 0; x < ww * 2; x += 3) if (on(x, y)) n++;
-      rowFill.push(n / (ww * 2 / 3));
+  var SHOT = { cx: 960, cy: 534, w: 1400 };
+  var PAGE0 = { tilt: 1, rot: -0.028, curl: 1, scale: 1, cx: SHOT.cx, cy: SHOT.cy, a: 1 };
+  function bend(paper, P) {
+    const N2 = 90, k = SHOT.w * P.scale / paper.w, rows = [];
+    let total = 0;
+    for (let r = 0; r < N2; r++) {
+      const v0 = r / N2, v1 = (r + 1) / N2, vm = (v0 + v1) / 2, s = 1 / (1 + P.tilt * 0.4 * (1 - vm));
+      const h = paper.h / N2 * k * s;
+      rows.push({ v0, v1, h, w: paper.w * k * s, bow: P.curl * 16 * Math.sin(Math.PI * vm) });
+      total += h;
     }
-    const line = (y) => rowFill[y] > 0.6;
-    const cols = [];
-    for (let x = 0; x < ww * 2; x++) {
-      let n = 0, a = 1e9, b = -1;
-      for (let y = 0; y < hh * 2; y++) if (!line(y) && on(x, y)) {
-        n++;
-        if (y < a) a = y;
-        if (y > b) b = y;
-      }
-      cols.push({ n, a, b });
-    }
-    const out = [];
-    let run = null;
-    cols.forEach((cl, x) => {
-      if (cl.n > 1) {
-        if (!run) run = { x0: x, x1: x, a: cl.a, b: cl.b };
-        run.x1 = x;
-        run.a = Math.min(run.a, cl.a);
-        run.b = Math.max(run.b, cl.b);
-      } else if (run && x - run.x1 > 3) {
-        out.push(run);
-        run = null;
-      }
+    let y = -total / 2;
+    rows.forEach((rw) => {
+      rw.y = y;
+      y += rw.h;
     });
-    if (run) out.push(run);
-    return out.filter((r) => r.x1 - r.x0 > 2 && r.b - r.a > 6).map((r) => ({ x: x0 + r.x0 / 2 - 2, y: y0 + r.a / 2 - 2, w: (r.x1 - r.x0) / 2 + 4, h: (r.b - r.a) / 2 + 4 }));
+    return { rows, k, total };
   }
-  var NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  var pitchName = (m) => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+  function pageAt(paper, B2, P, px, py) {
+    const v = clamp(py / paper.h, 0, 0.9999), r = Math.floor(v * B2.rows.length), rw = B2.rows[r];
+    const y = rw.y + (v * B2.rows.length - r) * rw.h, x = -rw.w / 2 + rw.bow + px / paper.w * rw.w;
+    const c = Math.cos(P.rot), s = Math.sin(P.rot);
+    return { x: P.cx + x * c - y * s, y: P.cy + x * s + y * c };
+  }
+  function drawPage(ctx, paper, B2, P) {
+    if (P.a <= 3e-3) return;
+    ctx.save();
+    ctx.globalAlpha *= P.a;
+    ctx.translate(P.cx, P.cy);
+    ctx.rotate(P.rot);
+    const last = B2.rows[B2.rows.length - 1], top = B2.rows[0].y, bot = last.y + last.h, half = last.w / 2;
+    const edge = () => {
+      ctx.beginPath();
+      B2.rows.forEach((rw, i) => i ? ctx.lineTo(-rw.w / 2 + rw.bow, rw.y) : ctx.moveTo(-rw.w / 2 + rw.bow, rw.y));
+      ctx.lineTo(-last.w / 2 + last.bow, bot);
+      ctx.lineTo(last.w / 2 + last.bow, bot);
+      for (let i = B2.rows.length - 1; i >= 0; i--) {
+        const rw = B2.rows[i];
+        ctx.lineTo(rw.w / 2 + rw.bow, rw.y);
+      }
+      ctx.closePath();
+    };
+    ctx.save();
+    edge();
+    ctx.clip();
+    B2.rows.forEach((rw) => ctx.drawImage(paper.c, 0, rw.v0 * paper.c.height, paper.c.width, (rw.v1 - rw.v0) * paper.c.height, -rw.w / 2 + rw.bow - 4, rw.y, rw.w + 8, rw.h + 0.7));
+    ctx.restore();
+    edge();
+    const gl = ctx.createLinearGradient(-half, top, half, bot);
+    gl.addColorStop(0, `rgba(255,246,225,${0.05 * P.tilt})`);
+    gl.addColorStop(0.55, "rgba(0,0,0,0)");
+    gl.addColorStop(1, `rgba(0,0,0,${0.42 * P.tilt})`);
+    ctx.fillStyle = gl;
+    ctx.fill();
+    ctx.restore();
+    const a = pageAt(paper, B2, P, 0, 0), b = pageAt(paper, B2, P, paper.w, paper.h), c = pageAt(paper, B2, P, 0, paper.h), d = pageAt(paper, B2, P, paper.w, 0);
+    const x0 = Math.min(a.x, c.x), x1 = Math.max(b.x, d.x), y0 = Math.min(a.y, d.y), y1 = Math.max(b.y, c.y);
+    zone(ctx, x0, y0, x1 - x0, y1 - y0, "page");
+  }
   var ac = null;
+  var bus = null;
   var banks = null;
+  var loading = null;
   var muted = false;
   var tap = null;
   var sound = { toggle() {
     muted = !muted;
+    if (bus) bus.gain.value = muted ? 0 : 1;
     return muted;
   }, get muted() {
     return muted;
   } };
-  async function piano() {
-    if (!ac) {
-      ac = new (window.AudioContext || window.webkitAudioContext)();
-      banks = await Promise.all([[60, C4_default], [66, Fs4_default], [72, C5_default]].map(async ([m, u8]) => [m, await ac.decodeAudioData(u8.slice().buffer)]));
-      tap = ac.createAnalyser();
-      tap.fftSize = 1024;
-      window.__audio = { level() {
-        const d = new Float32Array(tap.fftSize);
-        tap.getFloatTimeDomainData(d);
-        return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length);
-      }, state: () => ac.state };
+  function audio() {
+    if (window.__MANUAL) return null;
+    try {
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        bus = ac.createGain();
+        bus.gain.value = muted ? 0 : 1;
+        bus.connect(ac.destination);
+        tap = ac.createAnalyser();
+        tap.fftSize = 1024;
+        bus.connect(tap);
+        window.__audio = { level() {
+          const d = new Float32Array(tap.fftSize);
+          tap.getFloatTimeDomainData(d);
+          return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length);
+        }, state: () => ac.state, count: 0 };
+      }
+      if (ac.state === "suspended") ac.resume().catch(() => {
+      });
+      return { ac, out: bus };
+    } catch (e) {
+      return null;
     }
-    if (ac.state === "suspended") await ac.resume();
-    return ac;
   }
-  function play(list, bpm) {
+  function piano() {
+    const A3 = audio();
+    if (!A3) return Promise.reject(new Error("no audio"));
+    if (!loading) loading = Promise.all([[60, C4_default], [66, Fs4_default], [72, C5_default]].map(async ([m, u8]) => [m, await A3.ac.decodeAudioData(u8.slice().buffer)])).then((b) => {
+      banks = b;
+    });
+    return loading.then(() => A3);
+  }
+  function play(list, bpm, o = {}) {
     let stopped = false, srcs = [], out = null;
     if (window.__MANUAL || muted) return () => {
     };
-    piano().then((ctx) => {
+    piano().then(({ ac: ctx, out: dest }) => {
       if (stopped) return;
       const spq = 60 / bpm;
       out = ctx.createGain();
-      out.gain.value = 0.8;
-      out.connect(ctx.destination);
-      out.connect(tap);
+      out.gain.value = 0.8 * (o.gain == null ? 1 : o.gain);
+      out.connect(dest);
       let t = ctx.currentTime + 0.05;
       list.forEach((n) => {
-        if (n.midi != null) {
-          const [m, buf] = banks.reduce((a, b) => Math.abs(b[0] - n.midi) < Math.abs(a[0] - n.midi) ? b : a);
+        (n.midi == null ? [] : [].concat(n.midi)).forEach((midi) => {
+          const [m, buf] = banks.reduce((a, b) => Math.abs(b[0] - midi) < Math.abs(a[0] - midi) ? b : a);
           const s = ctx.createBufferSource(), g = ctx.createGain(), len = n.q * spq;
           s.buffer = buf;
-          s.playbackRate.value = Math.pow(2, (n.midi - m) / 12);
-          g.gain.setValueAtTime(1, t);
-          g.gain.setValueAtTime(1, t + len * 0.9);
-          g.gain.exponentialRampToValueAtTime(1e-3, t + len * 0.9 + 0.4);
+          s.playbackRate.value = Math.pow(2, (midi - m) / 12);
+          g.gain.setValueAtTime(n.g == null ? 1 : n.g, t);
+          g.gain.setValueAtTime(n.g == null ? 1 : n.g, t + len * 0.9);
+          g.gain.exponentialRampToValueAtTime(1e-3, t + len * 0.9 + (o.ring || 0.4));
           s.connect(g).connect(out);
           s.start(t);
-          s.stop(t + len + 0.5);
+          s.stop(t + len + (o.ring || 0.4) + 0.1);
           srcs.push(s);
-        }
+        });
         t += n.q * spq;
       });
+      if (window.__audio) window.__audio.count++;
     }).catch(() => {
     });
     return () => {
@@ -770,11 +783,164 @@
     return { h: h + 12, lineY: (i) => top + i * LH2 + LH2 / 2 };
   }
 
+  // js/anim/sfx.js
+  var noiseBuf = null;
+  function noise(ac2) {
+    if (!noiseBuf) {
+      noiseBuf = ac2.createBuffer(1, ac2.sampleRate, ac2.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      let a = 7;
+      for (let i = 0; i < d.length; i++) {
+        a = a * 1664525 + 1013904223 >>> 0;
+        d[i] = a / 2147483648 - 1;
+      }
+    }
+    return noiseBuf;
+  }
+  function burst(A3, { at: at2 = 0, dur = 0.03, f = 2400, q = 1.2, g = 0.2, type = "bandpass", f1 = null }) {
+    const { ac: ac2, out } = A3, t = ac2.currentTime + at2;
+    const src = ac2.createBufferSource();
+    src.buffer = noise(ac2);
+    src.loop = true;
+    const flt = ac2.createBiquadFilter();
+    flt.type = type;
+    flt.frequency.setValueAtTime(f, t);
+    flt.Q.value = q;
+    if (f1) flt.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const gn = ac2.createGain();
+    gn.gain.setValueAtTime(1e-4, t);
+    gn.gain.exponentialRampToValueAtTime(g, t + Math.min(6e-3, dur / 3));
+    gn.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+    src.connect(flt).connect(gn).connect(out);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  }
+  function ping(A3, { at: at2 = 0, f0 = 440, f1 = null, dur = 0.2, g = 0.15, type = "sine", attack = 4e-3 }) {
+    const { ac: ac2, out } = A3, t = ac2.currentTime + at2;
+    const o = ac2.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const gn = ac2.createGain();
+    gn.gain.setValueAtTime(1e-4, t);
+    gn.gain.exponentialRampToValueAtTime(g, t + attack);
+    gn.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+    o.connect(gn).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+  var hz = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+  var run = (fn) => {
+    const A3 = audio();
+    if (!A3) return;
+    try {
+      fn(A3);
+      if (window.__audio) window.__audio.count++;
+    } catch (e) {
+    }
+  };
+  var sfx = {
+    /* one small click: a key, a mouse button, a block landing */
+    tick(g = 1, bright = 1) {
+      run((A3) => burst(A3, { dur: 0.018, f: 3200 * bright, q: 0.9, g: 0.11 * g }));
+    },
+    /* a mouse click on a button */
+    click() {
+      run((A3) => {
+        burst(A3, { dur: 0.012, f: 2600, q: 0.8, g: 0.14 });
+        burst(A3, { at: 0.055, dur: 0.012, f: 3600, q: 0.8, g: 0.09 });
+      });
+    },
+    /* a receipt printer: a short run of ticks */
+    print(n = 9, g = 1) {
+      run((A3) => {
+        for (let i = 0; i < n; i++) burst(A3, { at: i * 0.026, dur: 0.02, f: 2100 + i % 3 * 260, q: 2.2, g: 0.075 * g });
+      });
+    },
+    /* a popup arriving; i steps the pitch so a cascade doesn't repeat one note */
+    pop(i = 0) {
+      run((A3) => {
+        const f = 420 * Math.pow(2, i * 5 % 12 / 12);
+        ping(A3, { f0: f * 1.5, f1: f, dur: 0.11, g: 0.07 });
+        burst(A3, { dur: 0.01, f: 3e3, g: 0.04 });
+      });
+    },
+    /* paper landing on a desk */
+    thud(g = 1) {
+      run((A3) => {
+        ping(A3, { f0: 110, f1: 52, dur: 0.22, g: 0.17 * g, attack: 3e-3 });
+        burst(A3, { dur: 0.09, f: 500, q: 0.5, g: 0.07 * g, type: "lowpass" });
+      });
+    },
+    /* a finger on paper: dull, no ring */
+    knock(g = 1) {
+      run((A3) => {
+        ping(A3, { f0: 190, f1: 120, dur: 0.07, g: 0.16 * g });
+        burst(A3, { dur: 0.035, f: 900, q: 0.6, g: 0.1 * g, type: "lowpass" });
+      });
+    },
+    /* air: something large moving, or a scan line. up: the pitch of the air rises */
+    sweep(dur = 1, g = 1, up = true) {
+      run((A3) => burst(A3, { dur, f: up ? 500 : 2600, f1: up ? 2600 : 500, q: 0.7, g: 0.055 * g }));
+    },
+    /* a soft struck note, like a marimba bar (midi number) */
+    note(midi, g = 1, dur = 0.5) {
+      run((A3) => {
+        const f = hz(midi);
+        ping(A3, { f0: f, dur, g: 0.11 * g });
+        ping(A3, { f0: f * 4, dur: dur * 0.25, g: 0.02 * g });
+      });
+    },
+    /* several of them a moment apart */
+    notes(list, gap = 0.09, g = 1) {
+      run((A3) => list.forEach((m, i) => {
+        const f = hz(m);
+        ping(A3, { at: i * gap, f0: f, dur: 0.6, g: 0.1 * g });
+        ping(A3, { at: i * gap, f0: f * 4, dur: 0.14, g: 0.018 * g });
+      }));
+    },
+    /* something that didn't work: two low dull notes */
+    no() {
+      run((A3) => {
+        ping(A3, { f0: 196, dur: 0.16, g: 0.12, type: "triangle" });
+        ping(A3, { at: 0.13, f0: 147, dur: 0.24, g: 0.12, type: "triangle" });
+      });
+    },
+    /* a guitar string (Karplus-Strong), for the tab */
+    pluck(midi, g = 1) {
+      run(({ ac: ac2, out }) => {
+        const f = hz(midi), sr = ac2.sampleRate, N2 = Math.round(sr / f), len = Math.round(sr * 1.1), buf = ac2.createBuffer(1, len, sr), d = buf.getChannelData(0);
+        const ring = new Float32Array(N2);
+        let a = 3 + midi;
+        for (let i = 0; i < N2; i++) {
+          a = a * 1664525 + 1013904223 >>> 0;
+          ring[i] = a / 2147483648 - 1;
+        }
+        for (let i = 0, k = 0; i < len; i++) {
+          const nx = (k + 1) % N2;
+          d[i] = ring[k];
+          ring[k] = (ring[k] + ring[nx]) * 0.4975;
+          k = nx;
+        }
+        const src = ac2.createBufferSource();
+        src.buffer = buf;
+        const gn = ac2.createGain();
+        gn.gain.value = 0.2 * g;
+        const lp = ac2.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 3200;
+        src.connect(lp).connect(gn).connect(out);
+        src.start();
+      });
+    }
+  };
+
   // js/anim/paywall.js
   var shared = { video: null };
   var RX = 1180;
   var RY = 250;
   var RW = 600;
+  var WHEN = [0, 2800, 6600, 9600];
   var BIG = 1.5;
   function paywall(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
@@ -827,7 +993,7 @@
       POPS.forEach((P, i) => popup(ctx, P, S.pop[i]));
       ctx.restore();
       if (bill) {
-        kicker(ctx, "One song, 2026 prices", S.rc);
+        kicker(ctx, "What one song costs", S.rc);
         ctx.save();
         ctx.translate((1 - S.rc) * 150, 0);
         receipt(ctx, RX, RY, RW, { a: S.rc, lines: BILL, shown: S.shown, total: S.total, big: S.big, note: "*then $36.99 a year", noteA: S.noteA });
@@ -855,6 +1021,7 @@
       S.small = 1;
       S.rc = 1;
       S.g = 0;
+      n = n >= 1 ? BILL.length : 0;
       S.pop.forEach((p, i) => Object.assign(p, i < n && i < BILL.length ? { a: 0, k: 0.5, dx: 0, dy: 0, fly: 1 } : { a: 1, k: 1, dx: 0, dy: 0, fly: 0 }));
       S.shown = BILL.map((_, i) => i < n ? 1 : 0);
       S.total = BILL.slice(0, n).reduce((s, it) => s + it.amt, 0);
@@ -865,10 +1032,16 @@
       const P = POPS[i], t = lineTarget(i), p = S.pop[i];
       tw.to(p, { dx: t.x - P.x, dy: t.y - P.y, k: 0.5, fly: 1 }, 0.9, ease.cubicInOut);
       later(520, () => tw.to(p, { a: 0 }, 0.35, ease.linear));
-      later(640, () => tw.to(S.shown, { [i]: 1 }, 0.7, ease.linear));
+      later(640, () => {
+        tw.to(S.shown, { [i]: 1 }, 0.7, ease.linear);
+        sfx.print(10);
+      });
       later(700, () => tw.to(S, { total: BILL.slice(0, i + 1).reduce((s, it) => s + it.amt, 0) }, 0.9, ease.cubicInOut));
       if (i === 1) later(900, () => tw.to(S, { noteA: 1 }, 0.6, ease.linear));
-      if (i === BILL.length - 1) later(1500, () => tw.to(S, { big: 1 }, 0.9));
+      if (i === BILL.length - 1) later(1500, () => {
+        tw.to(S, { big: 1 }, 0.9);
+        sfx.thud(0.55);
+      });
     }
     return {
       enter(step) {
@@ -896,9 +1069,12 @@
         if (!bill && n === 1) {
           if (video) video.pause();
           tw.to(S, { small: 1 }, 1.4, ease.linear);
-          POPS.forEach((P, i) => later(1250 + i * 110, () => tw.to(S.pop[i], { a: 1, k: 1, dy: 0 }, 0.45)));
+          POPS.forEach((P, i) => later(1250 + i * 110, () => {
+            tw.to(S.pop[i], { a: 1, k: 1, dy: 0 }, 0.45);
+            sfx.pop(i);
+          }));
         }
-        if (bill && n >= 1 && n <= BILL.length) printLine(n - 1);
+        if (bill && n === 1) BILL.forEach((_, i) => later(WHEN[i], () => printLine(i)));
       },
       leave() {
         here = false;
@@ -923,54 +1099,35 @@
     { ic: "signpost", lb: "What next?" }
   ];
   var STRIP_Y = 984;
-  var SHOT = { cx: 960, cy: 534, w: 1400 };
-  var COACH = ["Play bars 5-8 at 90% until you get three clean in a row.", "Three clean at 80% earned the next 10%."];
   var BAND_UP = 24;
   var BAND_DN = 64;
-  var LOOPS = 5;
-  var WRONG = 6;
+  var GAP2 = 3300;
   function page(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
-    const mode = opts.mode || "dead", alive = mode === "alive", dead = mode === "dead", close = mode === "close";
-    let photo2 = null, live = null, paper = null, K2 = 1.82, LX2 = 49, LY = 40, rowY = 620;
-    const P0 = { tilt: 1, rot: -0.028, curl: 1, scale: 1, cx: SHOT.cx, cy: SHOT.cy, a: 1 };
+    const close = opts.mode === "close";
+    let photo2 = null, live = null, paper = null, K2 = 1.82, LX2 = 49, LY = 40;
     const S = {
       in: 0,
-      chrome: 1,
-      P: { ...P0 },
-      live: 0,
-      file: 0,
-      conv: 0,
+      P: { ...PAGE0 },
       row: [0, 0, 0, 0],
-      ok: [0, 0, 0, 0],
       no: [0, 0, 0, 0],
       play: 0,
       drag: 0,
       arcs: 0,
       ask: 0,
-      // the four failures (dead)
+      // the four things paper can't do
       dim: 0,
       stat: 0,
       guitar: Array(10).fill(0),
       out: Array(10).fill(0),
-      sy: [0, 0, 0, 0],
-      sa: [1, 1, 1, 1],
-      // each system's offset and strength
       curA: 0,
       curX: 0,
-      band: 0,
-      reps: 0,
-      offer: 0,
-      auto: 0,
-      trail: 0,
-      slip: 0,
-      coach: 0,
-      typed: 0,
-      words: 0
+      words: 0,
+      sy: 0
     };
     const tw = new Tweens();
     let T = 0, timers = [], stopSound = () => {
-    }, hear = null, cur = 0;
+    }, hear = null;
     const later = (ms, fn) => timers.push({ at: T + ms / 1e3, fn });
     Promise.all([score("photo"), score("live"), paperTex()]).then(([p, l, tex]) => {
       photo2 = p;
@@ -981,83 +1138,14 @@
       K2 = Math.min(1640 / (l.x1 - l.x0), 742 / (bot - top));
       LX2 = W / 2 - (l.x0 + l.x1) / 2 * K2;
       LY = 176 - top * K2;
-      rowY = LY + (l.sys[1].top + BAND_DN) * K2 + 100;
-      if (close) {
-        S.live = 1;
-        S.sa = [0, 0, 0, 1];
-        S.sy[3] = 800 - (LY + l.sys[3].top * K2);
-      }
-      if (alive && cur > 0) set(cur);
+      S.sy = 800 - (LY + l.sys[3].top * K2);
     });
-    function bend(P) {
-      const N = 90, k = SHOT.w * P.scale / paper.w, rows = [];
-      let total = 0;
-      for (let r = 0; r < N; r++) {
-        const v0 = r / N, v1 = (r + 1) / N, vm = (v0 + v1) / 2, s = 1 / (1 + P.tilt * 0.4 * (1 - vm));
-        const h = paper.h / N * k * s;
-        rows.push({ v0, v1, h, w: paper.w * k * s, bow: P.curl * 16 * Math.sin(Math.PI * vm) });
-        total += h;
-      }
-      let y = -total / 2;
-      rows.forEach((rw) => {
-        rw.y = y;
-        y += rw.h;
-      });
-      return { rows, k };
-    }
-    function at(B, P, px, py) {
-      const v = clamp(py / paper.h, 0, 0.9999), r = Math.floor(v * B.rows.length), rw = B.rows[r];
-      const y = rw.y + (v * B.rows.length - r) * rw.h, x = -rw.w / 2 + rw.bow + px / paper.w * rw.w;
-      const c = Math.cos(P.rot), s = Math.sin(P.rot);
-      return { x: P.cx + x * c - y * s, y: P.cy + x * s + y * c };
-    }
-    function drawPaper(B, P) {
-      if (P.a <= 3e-3) return;
-      ctx.save();
-      ctx.globalAlpha *= P.a;
-      ctx.translate(P.cx, P.cy);
-      ctx.rotate(P.rot);
-      const last = B.rows[B.rows.length - 1], top = B.rows[0].y, bot = last.y + last.h, half = last.w / 2;
-      const edge = () => {
-        ctx.beginPath();
-        B.rows.forEach((rw, i) => i ? ctx.lineTo(-rw.w / 2 + rw.bow, rw.y) : ctx.moveTo(-rw.w / 2 + rw.bow, rw.y));
-        ctx.lineTo(-last.w / 2 + last.bow, bot);
-        ctx.lineTo(last.w / 2 + last.bow, bot);
-        for (let i = B.rows.length - 1; i >= 0; i--) {
-          const rw = B.rows[i];
-          ctx.lineTo(rw.w / 2 + rw.bow, rw.y);
-        }
-        ctx.closePath();
-      };
-      ctx.save();
-      edge();
-      ctx.clip();
-      B.rows.forEach((rw) => ctx.drawImage(paper.c, 0, rw.v0 * paper.c.height, paper.c.width, (rw.v1 - rw.v0) * paper.c.height, -rw.w / 2 + rw.bow - 4, rw.y, rw.w + 8, rw.h + 0.7));
-      ctx.restore();
-      edge();
-      const gl = ctx.createLinearGradient(-half, top, half, bot);
-      gl.addColorStop(0, `rgba(255,246,225,${0.05 * P.tilt})`);
-      gl.addColorStop(0.55, "rgba(0,0,0,0)");
-      gl.addColorStop(1, `rgba(0,0,0,${0.42 * P.tilt})`);
-      ctx.fillStyle = gl;
-      ctx.fill();
-      ctx.restore();
-      const a = at(B, P, 0, 0), b = at(B, P, paper.w, paper.h), c = at(B, P, 0, paper.h), d = at(B, P, paper.w, 0);
-      const x0 = Math.min(a.x, c.x), x1 = Math.max(b.x, d.x), y0 = Math.min(a.y, d.y), y1 = Math.max(b.y, c.y);
-      zone(ctx, x0, y0, x1 - x0, y1 - y0, "page");
-    }
-    function flatTarget() {
-      const left = LX2 - PAD * K2, top = LY + (live.bars[0].top - PAD - photo2.bars[0].top) * K2;
-      return { tilt: 0, rot: 0, curl: 0, scale: K2 * paper.w / SHOT.w, cx: left + paper.w * K2 / 2, cy: top + paper.h * K2 / 2, a: 1 };
-    }
-    const Lp = (x, y, k) => ({ x: LX2 + x * K2, y: LY + y * K2 + S.sy[k] });
-    const notesOf = (from, to) => live.bars.slice(from, to).flatMap((b) => b.notes.map((n) => ({ ...n, top: b.top, k: b.sys })));
-    const wipeY = () => lerp(-14, H + 14, S.conv);
+    const at2 = (B2, px, py) => pageAt(paper, B2, S.P, px, py);
     function strip() {
-      const A = S.chrome * (1 - S.dim);
-      if (A <= 3e-3) return;
+      const A3 = 1 - S.dim;
+      if (A3 <= 3e-3) return;
       ctx.save();
-      ctx.globalAlpha *= A;
+      ctx.globalAlpha *= A3;
       const any = Math.max(...S.row);
       ctx.strokeStyle = rgba(INK, 0.16 * any);
       ctx.lineWidth = 1;
@@ -1081,16 +1169,14 @@
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ft(ctx, n.lb, x0 + 56, y + 1);
-        const mx = x0 + ws[i] - 16;
-        cross(ctx, mx, y, 22, S.no[i] * (1 - S.ok[i]), MUTED, 2.8);
-        tick(ctx, mx, y, 30, S.ok[i], INK, 3.2);
+        cross(ctx, x0 + ws[i] - 16, y, 22, S.no[i], MUTED, 2.8);
         ctx.restore();
       });
       ctx.restore();
     }
-    function failures(B, P) {
+    function failures(B2) {
       if (S.play > 3e-3) {
-        const c = at(B, P, paper.w / 2, paper.h * 0.47), k = 1 - 0.12 * Math.sin(Math.PI * sm(0.25, 0.45, S.play));
+        const c = at2(B2, paper.w / 2, paper.h * 0.47), k = 1 - 0.12 * Math.sin(Math.PI * sm(0.25, 0.45, S.play));
         ctx.save();
         ctx.globalAlpha *= sm(0, 0.15, S.play) * (1 - sm(0.75, 1, S.play));
         ctx.translate(c.x, c.y);
@@ -1113,7 +1199,7 @@
       }
       if (S.drag > 3e-3) {
         const b4 = photo2.bars[4], b7 = photo2.bars[7], x0 = PAD + b4.notes[0].x - 14, x1 = PAD + b7.right, y0 = PAD + b4.top - BAND_UP, y1 = PAD + b4.top + BAND_DN;
-        const w = Math.sin(Math.PI * clamp(S.drag, 0, 1)) * (x1 - x0), q = [at(B, P, x0, y0), at(B, P, x0 + w, y0), at(B, P, x0 + w, y1), at(B, P, x0, y1)];
+        const w = Math.sin(Math.PI * clamp(S.drag, 0, 1)) * (x1 - x0), q = [at2(B2, x0, y0), at2(B2, x0 + w, y0), at2(B2, x0 + w, y1), at2(B2, x0, y1)];
         ctx.save();
         ctx.globalAlpha *= sm(0, 0.08, S.drag) * (1 - sm(0.86, 1, S.drag));
         ctx.strokeStyle = "#0a0a0b";
@@ -1148,7 +1234,7 @@
         ctx.restore();
       }
       if (S.ask > 3e-3) {
-        const c = at(B, P, paper.w / 2, paper.h * 0.47);
+        const c = at2(B2, paper.w / 2, paper.h * 0.47);
         ctx.save();
         ctx.globalAlpha *= S.ask;
         ctx.beginPath();
@@ -1190,25 +1276,15 @@
         icon(ctx, "guitar-light", 226 + i * 163, 740 + (1 - a) * 16, 124, INK, a * (1 - 0.84 * S.out[i]));
       }
     }
-    function liveScore(clipY) {
-      if (S.live <= 3e-3 || !live) return;
+    const Lp = (x, y) => ({ x: LX2 + x * K2, y: LY + y * K2 + S.sy });
+    const notesOf = (from, to) => live.bars.slice(from, to).flatMap((b) => b.notes.map((n) => ({ ...n, top: b.top })));
+    function lastSystem() {
+      if (!live) return;
+      const sy = live.sys[3];
       ctx.save();
-      if (clipY != null) {
-        ctx.beginPath();
-        ctx.rect(0, 0, W, clipY);
-        ctx.clip();
-        ctx.fillStyle = PAPER;
-        ctx.fillRect(0, 0, W, clipY);
-      }
-      live.sys.forEach((sy, k) => {
-        const a = S.live * S.sa[k];
-        if (a <= 3e-3) return;
-        ctx.save();
-        ctx.globalAlpha *= a;
-        ctx.drawImage(live.img, 0, sy.y0 * RS, live.w * RS, (sy.y1 - sy.y0) * RS, LX2, LY + sy.y0 * K2 + S.sy[k], live.w * K2, (sy.y1 - sy.y0) * K2);
-        if (clipY == null) zone(ctx, LX2 + live.x0 * K2, LY + (sy.top - 6) * K2 + S.sy[k], (live.x1 - live.x0) * K2, 52 * K2, "score");
-        ctx.restore();
-      });
+      ctx.globalAlpha *= S.words;
+      ctx.drawImage(live.img, 0, sy.y0 * RS, live.w * RS, (sy.y1 - sy.y0) * RS, LX2, LY + sy.y0 * K2 + S.sy, live.w * K2, (sy.y1 - sy.y0) * K2);
+      zone(ctx, LX2 + live.x0 * K2, LY + (sy.top - 6) * K2 + S.sy, (live.x1 - live.x0) * K2, 52 * K2, "score");
       ctx.restore();
     }
     function cursor() {
@@ -1219,7 +1295,7 @@
         if (t < acc + ns[i].q * spq) break;
         acc += ns[i].q * spq;
       }
-      const n = ns[Math.min(i, ns.length - 1)], p = Lp(n.x, n.top, n.k);
+      const n = ns[Math.min(i, ns.length - 1)], p = Lp(n.x, n.top);
       S.curX += (p.x - S.curX) * (1 - Math.exp(-28 * (S.dt || 0.016)));
       ctx.save();
       ctx.globalAlpha *= S.curA;
@@ -1231,7 +1307,7 @@
         const f = j <= i ? clamp(1 - (t - on) / 0.75, 0, 1) : 0;
         on += m.q * spq;
         if (f <= 0 || j > i) return;
-        const q = Lp(m.x, m.y, m.k);
+        const q = Lp(m.x, m.y);
         ctx.save();
         ctx.translate(q.x, q.y);
         ctx.rotate(-0.36);
@@ -1252,169 +1328,6 @@
         tw.to(S, { curA: 0 }, 0.6, ease.linear);
       }
     }
-    function bandBox() {
-      const b4 = live.bars[4], b7 = live.bars[7];
-      return { a: Lp(b4.notes[0].x - 13, b4.top - BAND_UP, 1), z: Lp(b7.right, b4.top + BAND_DN, 1) };
-    }
-    function band() {
-      if (S.band <= 3e-3) return;
-      const { a, z } = bandBox(), w = (z.x - a.x) * ease.expoOut(clamp(S.band, 0, 1)), h = z.y - a.y;
-      ctx.save();
-      ctx.fillStyle = rgba(INK, 0.06);
-      ctx.fillRect(a.x, a.y, w, h);
-      ctx.strokeStyle = rgba(INK, 0.5);
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(a.x + 0.5, a.y + 0.5, w, h);
-      ctx.fillStyle = INK;
-      rrect(ctx, a.x - 5, a.y - 10, 10, h + 20, 5);
-      ctx.fill();
-      rrect(ctx, a.x + w - 5, a.y - 10, 10, h + 20, 5);
-      ctx.fill();
-      if (S.reps > 0 && S.reps < LOOPS) {
-        const f = S.reps - Math.floor(S.reps);
-        ctx.fillStyle = ACCENT;
-        rrect(ctx, a.x + 8 + (w - 16) * f - 3.5, a.y + 6, 7, h - 12, 3.5);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-    function practice() {
-      if (S.band <= 0.5) return;
-      const y = rowY + S.sy[1], x0 = 140, R2 = 18, GAP2 = 58;
-      ctx.save();
-      ctx.textBaseline = "middle";
-      ctx.textAlign = "left";
-      const tempoA = sm(0, 0.4, S.reps);
-      if (tempoA > 0) {
-        ctx.save();
-        ctx.globalAlpha *= tempoA;
-        ctx.font = '500 30px "JetBrains Mono"';
-        ctx.fillStyle = MUTED;
-        ft(ctx, "80%", x0, y + 1);
-        ctx.restore();
-      }
-      for (let i = 0; i < LOOPS; i++) {
-        const p = sm(i + 0.86, i + 1, S.reps);
-        if (p <= 0) continue;
-        ctx.beginPath();
-        ctx.arc(x0 + 118 + i * GAP2, y, R2 * (0.6 + 0.4 * p), 0, 7);
-        if (i < 2) {
-          ctx.strokeStyle = rgba(INK, 0.75 * p);
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = rgba(INK, p);
-          ctx.fill();
-        }
-      }
-      const ox = x0 + 118 + LOOPS * GAP2;
-      if (S.offer > 3e-3) {
-        const a = S.offer * (1 - S.auto);
-        ctx.font = "500 28px Geist";
-        const t = "Try 90%", w2 = ctx.measureText(t).width + 48;
-        if (a > 3e-3) {
-          ctx.save();
-          ctx.globalAlpha *= a;
-          rrect(ctx, ox, y - 26, w2, 52, 26);
-          ctx.strokeStyle = rgba(INK, 0.6);
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.fillStyle = INK;
-          ctx.textAlign = "center";
-          ft(ctx, t, ox + w2 / 2, y + 1);
-          ctx.restore();
-        }
-      }
-      if (S.auto > 3e-3) {
-        ctx.save();
-        ctx.globalAlpha *= S.auto;
-        ctx.font = '500 30px "JetBrains Mono"';
-        ctx.fillStyle = MUTED;
-        ft(ctx, "90%", ox + 8, y + 1);
-        const dx2 = ox + 8 + 118, p = S.slip;
-        icon(ctx, "microphone", dx2 + 4, y, 46, ACCENT, 1 - p);
-        if (p > 0) {
-          ctx.beginPath();
-          ctx.arc(dx2, y, R2, 0, 7);
-          ctx.strokeStyle = rgba(ACCENT, p);
-          ctx.lineWidth = 2.6;
-          ctx.stroke();
-          ctx.globalAlpha *= p;
-          ctx.font = '500 30px "JetBrains Mono"';
-          ctx.fillStyle = ACCENT;
-          ft(ctx, "wrong note, bar 6", dx2 + 40, y + 1);
-        }
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-    function trail() {
-      if (S.trail <= 3e-3 && S.slip <= 3e-3) return;
-      const ns = notesOf(4, 8), pts = ns.map((n, i) => Lp(n.x, i === WRONG ? n.y - 10 : n.y, 1));
-      const upto = S.trail * (pts.length - 1);
-      ctx.save();
-      if (S.slip > 3e-3) {
-        const b = live.bars[5], a = Lp(b.left, b.top - BAND_UP, 1), z = Lp(b.right, b.top + BAND_DN, 1);
-        ctx.fillStyle = rgba(ACCENT, 0.17 * S.slip);
-        ctx.fillRect(a.x, a.y, z.x - a.x, z.y - a.y);
-      }
-      ctx.strokeStyle = rgba(ACCENT, 0.6);
-      ctx.lineWidth = 2.4;
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      pts.forEach((p, i) => {
-        if (i > upto + 1) return;
-        const f = clamp(upto - (i - 1), 0, 1);
-        if (!i) ctx.moveTo(p.x, p.y);
-        else {
-          const q = pts[i - 1];
-          ctx.lineTo(lerp(q.x, p.x, f), lerp(q.y, p.y, f));
-        }
-      });
-      ctx.stroke();
-      pts.forEach((p, i) => {
-        if (i > upto) return;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, (i === WRONG ? 5.4 : 4) * K2, 0, 7);
-        ctx.fillStyle = ACCENT;
-        ctx.fill();
-      });
-      if (S.slip > 3e-3) {
-        const p = pts[WRONG];
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, (15 + 12 * (1 - S.slip)) * K2, 0, 7);
-        ctx.strokeStyle = rgba(ACCENT, S.slip);
-        ctx.lineWidth = 3;
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-    function coach() {
-      if (S.coach <= 3e-3) return;
-      const x = 140, y = rowY + S.sy[1] + 66, w = 1240, h = 140;
-      ctx.save();
-      ctx.globalAlpha *= S.coach;
-      rrect(ctx, x, y, w, h, 18);
-      ctx.strokeStyle = rgba(INK, 0.3);
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      zone(ctx, x, y, w, h, "coach");
-      ctx.fillStyle = INK;
-      ctx.beginPath();
-      ctx.ellipse(x + 46, y + 62, 11, 8, -0.35, 0, 7);
-      ctx.fill();
-      ctx.fillRect(x + 54.5, y + 24, 3.4, 39);
-      const n = Math.round(S.typed), a = COACH[0].slice(0, n), b = COACH[1].slice(0, Math.max(0, n - COACH[0].length));
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.font = "500 37px Geist";
-      ctx.fillStyle = INK;
-      ft(ctx, a, x + 96, y + 50, { on: "coach" });
-      ctx.font = "400 28px Geist";
-      ctx.fillStyle = CHAR;
-      if (b) ft(ctx, b, x + 96, y + 98, { on: "coach" });
-      ctx.restore();
-    }
     function lastLine() {
       ctx.save();
       ctx.globalAlpha *= S.words;
@@ -1431,6 +1344,13 @@
       ft(ctx, "the-nice-plates-gmgx.onrender.com", 140, 574);
       ctx.restore();
     }
+    function listen(from, to) {
+      hear = { t0: T, from, to };
+      S.curX = Lp(live.bars[from].notes[0].x, 0).x;
+      tw.to(S, { curA: 1 }, 0.2, ease.linear);
+      stopSound();
+      stopSound = play(notesOf(from, to), BPM);
+    }
     function draw(dt) {
       tw.update(dt);
       T += dt;
@@ -1443,75 +1363,28 @@
       ctx.fillStyle = PAPER;
       ctx.fillRect(0, 0, W, H);
       if (close) {
-        if (live) {
-          liveScore();
-          cursor();
-        }
+        lastSystem();
+        if (live) cursor();
         lastLine();
         return;
       }
-      const converting = S.conv > 0 && S.conv < 1;
       if (paper) {
-        const P = S.P, B = bend(P);
+        const B2 = bend(paper, S.P);
         ctx.save();
         ctx.globalAlpha *= S.in * (1 - S.dim);
-        if (converting) {
-          const yw = wipeY();
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(0, yw, W, H - yw);
-          ctx.clip();
-          drawPaper(B, P);
-          ctx.restore();
-        } else if (S.conv <= 0) drawPaper(B, P);
-        if (dead) failures(B, P);
+        drawPage(ctx, paper, B2, S.P);
+        failures(B2);
         ctx.restore();
       }
-      liveScore(converting ? wipeY() : null);
-      if (converting) {
-        const yw = wipeY();
-        ctx.save();
-        ctx.strokeStyle = ACCENT;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(0, yw);
-        ctx.lineTo(W, yw);
-        ctx.stroke();
-        const gl = ctx.createLinearGradient(0, yw - 90, 0, yw);
-        gl.addColorStop(0, rgba(ACCENT, 0));
-        gl.addColorStop(1, rgba(ACCENT, 0.14));
-        ctx.fillStyle = gl;
-        ctx.fillRect(0, yw - 90, W, 90);
-        ctx.restore();
-      }
-      if (live && alive) {
-        band();
-        trail();
-        cursor();
-        practice();
-        coach();
-      }
-      const A = S.in * S.chrome * (1 - S.dim);
-      kicker(ctx, alive ? "The same page" : "The free route", A);
+      const A3 = S.in * (1 - S.dim);
+      kicker(ctx, "The free route", A3);
       ctx.save();
-      ctx.globalAlpha *= A;
+      ctx.globalAlpha *= A3;
       ctx.font = '400 20px "JetBrains Mono"';
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
-      if (S.file < 1) {
-        ctx.save();
-        ctx.globalAlpha *= 1 - S.file;
-        ctx.fillStyle = SOFT;
-        ft(ctx, "IMG_4127.JPG", 1780, 112);
-        ctx.restore();
-      }
-      if (S.file > 0) {
-        ctx.save();
-        ctx.globalAlpha *= S.file;
-        ctx.fillStyle = ACCENT;
-        ft(ctx, "OdeToJoy.musicxml", 1780, 112);
-        ctx.restore();
-      }
+      ctx.fillStyle = SOFT;
+      ft(ctx, "IMG_4127.JPG", 1780, 112);
       ctx.restore();
       ctx.save();
       ctx.globalAlpha *= S.in;
@@ -1525,125 +1398,63 @@
       timers = [];
       stopSound();
       hear = null;
-      Object.assign(S, { in: 1, chrome: 1, play: 0, drag: 0, arcs: 0, ask: 0, curA: 0, words: 1 });
+      Object.assign(S, { in: 1, play: 0, drag: 0, arcs: 0, ask: 0, curA: 0, words: 1 });
       if (close) return;
-      if (dead) {
-        S.P = { ...P0 };
-        S.live = 0;
-        S.file = 0;
-        S.conv = 0;
-        for (let i = 0; i < 4; i++) {
-          S.row[i] = i < n ? 1 : 0;
-          S.no[i] = i < n ? 1 : 0;
-          S.ok[i] = 0;
-        }
-        S.dim = n >= 5 ? 1 : 0;
-        S.stat = S.dim;
-        S.guitar.fill(S.dim);
-        S.out = S.out.map((_, i) => n >= 5 && i !== 7 ? 1 : 0);
-        return;
-      }
-      const flat = n >= 1 && paper && live;
-      S.P = flat ? { ...flatTarget(), a: 0 } : { ...P0 };
-      S.live = flat ? 1 : 0;
-      S.file = n >= 1 ? 1 : 0;
-      S.conv = flat ? 1 : 0;
+      S.P = { ...PAGE0 };
+      const done = [n >= 1, n >= 1, n >= 2, n >= 2];
       for (let i = 0; i < 4; i++) {
-        S.row[i] = 1;
-        S.no[i] = 1;
-        S.ok[i] = n >= i + 2 ? 1 : 0;
+        S.row[i] = done[i] ? 1 : 0;
+        S.no[i] = done[i] ? 1 : 0;
       }
-      const focus = n >= 3;
-      S.sa = focus ? [0.28, 1, 0, 0] : [1, 1, 1, 1];
-      S.sy = focus ? [20, 56, 120, 120] : [0, 0, 0, 0];
-      S.band = focus ? 1 : 0;
-      S.reps = focus ? LOOPS : 0;
-      S.offer = focus ? 1 : 0;
-      S.auto = n >= 4 ? 1 : 0;
-      S.trail = S.auto;
-      S.slip = S.auto;
-      S.coach = n >= 5 ? 1 : 0;
-      S.typed = n >= 5 ? COACH[0].length + COACH[1].length : 0;
-      S.dim = 0;
-      S.stat = 0;
+      S.dim = n >= 3 ? 1 : 0;
+      S.stat = S.dim;
+      S.guitar.fill(S.dim);
+      S.out = S.out.map((_, i) => n >= 3 && i !== 7 ? 1 : 0);
     }
-    function listen(from, to) {
-      hear = { t0: T, from, to };
-      S.curX = Lp(live.bars[from].notes[0].x, 0, live.bars[from].sys).x;
-      tw.to(S, { curA: 1 }, 0.2, ease.linear);
-      stopSound();
-      stopSound = play(notesOf(from, to), BPM);
-    }
+    const tried = (i) => {
+      tw.to(S.row, { [i]: 1 }, 0.6);
+      later(1300, () => tw.to(S.no, { [i]: 1 }, 0.5, ease.linear));
+    };
     function forward(n) {
-      if (dead) {
-        if (n >= 1 && n <= 4) {
-          const i = n - 1;
-          tw.to(S.row, { [i]: 1 }, 0.6);
-          if (i === 0) tw.to(S, { play: 1 }, 1.7, ease.linear);
-          if (i === 1) tw.to(S, { drag: 1 }, 1.7, ease.linear);
-          if (i === 2) tw.to(S, { arcs: 1 }, 1.9, ease.linear);
-          if (i === 3) {
-            tw.to(S, { ask: 1 }, 0.4, ease.linear);
-            later(2200, () => tw.to(S, { ask: 0 }, 0.6, ease.linear));
-          }
-          later(1300, () => tw.to(S.no, { [i]: 1 }, 0.5, ease.linear));
-        }
-        if (n === 5) {
-          tw.to(S, { dim: 1 }, 0.8, ease.linear);
-          later(300, () => tw.to(S, { stat: 1 }, 1));
-          for (let i = 0; i < 10; i++) later(500 + i * 70, () => tw.to(S.guitar, { [i]: 1 }, 0.7));
-          let k = 0;
-          for (let i = 0; i < 10; i++) if (i !== 7) later(1700 + k++ * 130, () => tw.to(S.out, { [i]: 1 }, 0.5, ease.linear));
-        }
-        return;
-      }
-      if (!alive || !paper || !live) return;
+      if (close) return;
       if (n === 1) {
-        tw.to(S, { chrome: 0 }, 0.35, ease.linear);
-        tw.to(S.P, flatTarget(), 1.5, ease.cubicInOut);
-        later(1560, () => {
-          S.live = 1;
-          S.conv = 1e-4;
-          tw.to(S, { conv: 1 }, 1.9, ease.cubicInOut);
-        });
-        later(3480, () => {
-          S.P.a = 0;
-          S.conv = 1;
-          S.file = 1;
-          tw.to(S, { chrome: 1 }, 0.7, ease.linear);
+        tried(0);
+        tw.to(S, { play: 1 }, 1.7, ease.linear);
+        later(520, () => sfx.knock());
+        later(GAP2, () => {
+          tried(1);
+          tw.to(S, { drag: 1 }, 1.7, ease.linear);
+          sfx.sweep(0.8, 0.55);
+          later(1150, () => sfx.knock(0.6));
         });
       }
       if (n === 2) {
-        listen(0, 4);
-        later(1200, () => tw.to(S.ok, { 0: 1 }, 0.7, ease.linear));
+        tried(2);
+        tw.to(S, { arcs: 1 }, 1.9, ease.linear);
+        if (live) {
+          stopSound();
+          stopSound = play(notesOf(0, 1), BPM * 1.5, { gain: 0.5 });
+        }
+        later(GAP2 - 300, () => {
+          tried(3);
+          tw.to(S, { ask: 1 }, 0.4, ease.linear);
+          later(2200, () => tw.to(S, { ask: 0 }, 0.6, ease.linear));
+        });
       }
       if (n === 3) {
-        stopSound();
-        hear = null;
-        S.curA = 0;
-        tw.to(S.sa, { 0: 0.28, 2: 0, 3: 0 }, 0.7, ease.linear);
-        tw.to(S.sy, { 0: 20, 1: 56, 2: 120, 3: 120 }, 1);
-        later(250, () => tw.to(S, { band: 1 }, 1, ease.linear));
-        later(1300, () => tw.to(S, { reps: LOOPS }, 3.4, ease.linear));
-        later(4800, () => tw.to(S, { offer: 1 }, 0.6, ease.linear));
-        later(2300, () => tw.to(S.ok, { 1: 1 }, 0.7, ease.linear));
-      }
-      if (n === 4) {
-        tw.to(S, { auto: 1 }, 0.5, ease.linear);
-        later(500, () => tw.to(S, { trail: 1 }, 2.4, ease.linear));
-        later(500 + 2400 * (WRONG / 14), () => tw.to(S, { slip: 1 }, 0.8));
-        later(2700, () => tw.to(S.ok, { 2: 1 }, 0.7, ease.linear));
-      }
-      if (n === 5) {
-        tw.to(S, { coach: 1 }, 0.5, ease.linear);
-        later(300, () => tw.to(S, { typed: COACH[0].length + COACH[1].length }, 3.2, ease.linear));
-        later(2600, () => tw.to(S.ok, { 3: 1 }, 0.7, ease.linear));
+        tw.to(S, { dim: 1 }, 0.8, ease.linear);
+        later(300, () => tw.to(S, { stat: 1 }, 1));
+        for (let i = 0; i < 10; i++) later(500 + i * 70, () => tw.to(S.guitar, { [i]: 1 }, 0.7));
+        let k = 0;
+        for (let i = 0; i < 10; i++) if (i !== 7) later(1700 + k++ * 130, () => {
+          tw.to(S.out, { [i]: 1 }, 0.5, ease.linear);
+          sfx.tick(0.5, 0.45);
+        });
       }
     }
     return {
       enter(step) {
         resize();
-        cur = step;
         set(step);
         if (close) {
           S.words = 0;
@@ -1653,20 +1464,14 @@
           });
         } else if (step === 0) {
           S.in = 0;
-          tw.to(S, { in: 1 }, dead ? 0.5 : 0.9, ease.linear);
-          if (dead) {
-            S.P.cy = -560;
-            tw.to(S.P, { cy: SHOT.cy }, 1.4);
-          }
-          if (alive) {
-            S.row.fill(0);
-            NEEDS.forEach((_, i) => later(200 + i * 90, () => tw.to(S.row, { [i]: 1 }, 0.6)));
-          }
+          tw.to(S, { in: 1 }, 0.5, ease.linear);
+          S.P.cy = -560;
+          tw.to(S.P, { cy: SHOT.cy }, 1.4);
+          later(430, () => sfx.thud());
         }
         loop.start();
       },
       step(n, dir) {
-        cur = n;
         if (dir < 0) return set(n);
         forward(n);
       },
@@ -1678,21 +1483,635 @@
       },
       replay() {
         if (close && live) listen(12, 16);
-        else if (alive && live && S.ok[0] > 0.5 && S.band < 0.5) listen(0, 4);
         else this.enter(0);
       },
       mute() {
         stopSound();
-        sound.toggle();
+      }
+    };
+  }
+
+  // js/anim/real.json
+  var real_default = { app: { vw: 1280, vh: 800, p0: { els: { controls: [216, 68, 1064, 105], play: [345.2, 76, 96, 36], record: [449.2, 76, 149.5, 36], tempo: [662.1, 86, 92, 16], metro: [830.1, 76, 132, 36], "coach-toggle": [1073.6, 76, 85.8, 36], "new-passage": [248, 124, 83.8, 34], "passage-chips": [343.8, 122, 104.8, 38] }, chips: [{ t: "Whole piece", r: [345.8, 124, 100.8, 32] }], bars: [[414.2, 506.7, 298.1, 65], [712.3, 506.7, 152.9, 71.5], [865.2, 519.7, 152.9, 65], [1018.1, 519.7, 148.9, 58.5], [329, 664, 279.7, 65], [608.7, 664, 187.8, 71.5], [796.4, 677, 187.8, 65], [984.2, 683.5, 182.8, 58.5], [329, 834.3, 271.2, 65], [600.2, 827.8, 208.3, 71.5], [808.5, 827.8, 208.3, 65], [1016.8, 840.8, 150.2, 78], [329, 992.9, 279.7, 65], [608.7, 992.9, 187.8, 71.5], [796.4, 1005.9, 187.8, 65], [984.2, 1012.4, 182.8, 58.5]], staff: [[519.7, 571.7], [519.7, 571.7], [519.7, 571.7], [519.7, 571.7], [677, 729], [677, 729], [677, 729], [677, 729], [834.3, 886.3], [834.3, 886.3], [834.3, 886.3], [834.3, 886.3], [1005.9, 1057.9], [1005.9, 1057.9], [1005.9, 1057.9], [1005.9, 1057.9]], notes: [[1, 66, 0.25, 553.5, 565.2], [1, 66, 0.25, 595.8, 565.2], [1, 67, 0.25, 638.1, 558.7], [1, 69, 0.25, 680.4, 552.2], [2, 69, 0.25, 742.2, 552.2], [2, 67, 0.25, 775.5, 558.7], [2, 66, 0.25, 808.9, 565.2], [2, 64, 0.25, 842.2, 571.7], [3, 62, 0.25, 895.1, 578.2], [3, 62, 0.25, 928.4, 578.2], [3, 64, 0.25, 961.8, 571.7], [3, 66, 0.25, 995.1, 565.2], [4, 66, 0.375, 1048, 565.2], [4, 64, 0.125, 1092.6, 571.7], [4, 64, 0.5, 1136.1, 571.7], [5, 66, 0.25, 431.3, 722.5], [5, 66, 0.25, 478.2, 722.5], [5, 67, 0.25, 525.2, 716], [5, 69, 0.25, 572.1, 709.5], [6, 69, 0.25, 638.6, 709.5], [6, 67, 0.25, 680.6, 716], [6, 66, 0.25, 722.7, 722.5], [6, 64, 0.25, 764.8, 729], [7, 62, 0.25, 826.4, 735.5], [7, 62, 0.25, 868.4, 735.5], [7, 64, 0.25, 910.5, 729], [7, 66, 0.25, 952.6, 722.5], [8, 64, 0.375, 1014.1, 729], [8, 62, 0.125, 1071.5, 735.5], [8, 62, 0.5, 1119.2, 735.5], [9, 64, 0.25, 431.3, 886.3], [9, 64, 0.25, 476.1, 886.3], [9, 66, 0.25, 520.9, 879.8], [9, 62, 0.25, 565.7, 892.8], [10, 64, 0.25, 630.1, 886.3], [10, 66, 0.125, 671.4, 879.8], [10, 67, 0.125, 703.8, 873.3], [10, 66, 0.25, 736.2, 879.8], [10, 62, 0.25, 777.5, 892.8], [11, 64, 0.25, 838.4, 886.3], [11, 66, 0.125, 879.7, 879.8], [11, 67, 0.125, 912.1, 873.3], [11, 66, 0.25, 944.5, 879.8], [11, 64, 0.25, 985.8, 886.3], [12, 62, 0.25, 1046.7, 892.8], [12, 64, 0.25, 1085.2, 886.3], [12, 57, 0.5, 1123.8, 912.3], [13, 66, 0.25, 431.3, 1051.4], [13, 66, 0.25, 478.2, 1051.4], [13, 67, 0.25, 525.2, 1044.9], [13, 69, 0.25, 572.1, 1038.4], [14, 69, 0.25, 638.6, 1038.4], [14, 67, 0.25, 680.6, 1044.9], [14, 66, 0.25, 722.7, 1051.4], [14, 64, 0.25, 764.8, 1057.9], [15, 62, 0.25, 826.4, 1064.4], [15, 62, 0.25, 868.4, 1064.4], [15, 64, 0.25, 910.5, 1057.9], [15, 66, 0.25, 952.6, 1051.4], [16, 64, 0.375, 1014.1, 1057.9], [16, 62, 0.125, 1071.5, 1064.4], [16, 62, 0.5, 1119.2, 1064.4]], slips: [], score: [248, 236.6, 1e3, 993] }, p1: { els: { controls: [216, 44, 1064, 180.5], play: [345.2, 52, 96, 36], record: [449.2, 52, 149.5, 36], tempo: [662.1, 62, 92, 16], metro: [830.1, 52, 132, 36], "coach-toggle": [1073.6, 52, 85.8, 36], "new-passage": [248, 102, 83.8, 34], "passage-chips": [343.8, 98, 904.2, 42], rep: [248, 150, 1e3, 61.5], "rep-title": [262, 179.3, 1, 1], listen: [262, 162.8, 110.7, 34], "rep-yes": [760.7, 160, 104, 39.5], "rep-no": [878.7, 160, 106.2, 39.5], "rep-dots": [998.9, 179.8, 0, 0], "rep-note": [1012.9, 179.8, 0, 0], "rep-actions": [1234, 179.8, 0, 0], "rep-ask": [386.7, 170, 360, 19.5] }, chips: [{ t: "Whole piece", r: [345.8, 102, 98.8, 32] }, { t: "5\u20138", r: [452.6, 100, 72.1, 36] }], bars: [[414.2, 506.7, 298.1, 65], [712.3, 506.7, 152.9, 71.5], [865.2, 519.7, 152.9, 65], [1018.1, 519.7, 148.9, 58.5], [329, 664, 279.7, 65], [608.7, 664, 187.8, 71.5], [796.4, 677, 187.8, 65], [984.2, 683.5, 182.8, 58.5], [329, 834.3, 271.2, 65], [600.2, 827.8, 208.3, 71.5], [808.5, 827.8, 208.3, 65], [1016.8, 840.8, 150.2, 78], [329, 992.9, 279.7, 65], [608.7, 992.9, 187.8, 71.5], [796.4, 1005.9, 187.8, 65], [984.2, 1012.4, 182.8, 58.5]], staff: [[519.7, 571.7], [519.7, 571.7], [519.7, 571.7], [519.7, 571.7], [677, 729], [677, 729], [677, 729], [677, 729], [834.3, 886.3], [834.3, 886.3], [834.3, 886.3], [834.3, 886.3], [1005.9, 1057.9], [1005.9, 1057.9], [1005.9, 1057.9], [1005.9, 1057.9]], notes: [[1, 66, 0.25, 553.5, 565.2], [1, 66, 0.25, 595.8, 565.2], [1, 67, 0.25, 638.1, 558.7], [1, 69, 0.25, 680.4, 552.2], [2, 69, 0.25, 742.2, 552.2], [2, 67, 0.25, 775.5, 558.7], [2, 66, 0.25, 808.9, 565.2], [2, 64, 0.25, 842.2, 571.7], [3, 62, 0.25, 895.1, 578.2], [3, 62, 0.25, 928.4, 578.2], [3, 64, 0.25, 961.8, 571.7], [3, 66, 0.25, 995.1, 565.2], [4, 66, 0.375, 1048, 565.2], [4, 64, 0.125, 1092.6, 571.7], [4, 64, 0.5, 1136.1, 571.7], [5, 66, 0.25, 431.3, 722.5], [5, 66, 0.25, 478.2, 722.5], [5, 67, 0.25, 525.2, 716], [5, 69, 0.25, 572.1, 709.5], [6, 69, 0.25, 638.6, 709.5], [6, 67, 0.25, 680.6, 716], [6, 66, 0.25, 722.7, 722.5], [6, 64, 0.25, 764.8, 729], [7, 62, 0.25, 826.4, 735.5], [7, 62, 0.25, 868.4, 735.5], [7, 64, 0.25, 910.5, 729], [7, 66, 0.25, 952.6, 722.5], [8, 64, 0.375, 1014.1, 729], [8, 62, 0.125, 1071.5, 735.5], [8, 62, 0.5, 1119.2, 735.5], [9, 64, 0.25, 431.3, 886.3], [9, 64, 0.25, 476.1, 886.3], [9, 66, 0.25, 520.9, 879.8], [9, 62, 0.25, 565.7, 892.8], [10, 64, 0.25, 630.1, 886.3], [10, 66, 0.125, 671.4, 879.8], [10, 67, 0.125, 703.8, 873.3], [10, 66, 0.25, 736.2, 879.8], [10, 62, 0.25, 777.5, 892.8], [11, 64, 0.25, 838.4, 886.3], [11, 66, 0.125, 879.7, 879.8], [11, 67, 0.125, 912.1, 873.3], [11, 66, 0.25, 944.5, 879.8], [11, 64, 0.25, 985.8, 886.3], [12, 62, 0.25, 1046.7, 892.8], [12, 64, 0.25, 1085.2, 886.3], [12, 57, 0.5, 1123.8, 912.3], [13, 66, 0.25, 431.3, 1051.4], [13, 66, 0.25, 478.2, 1051.4], [13, 67, 0.25, 525.2, 1044.9], [13, 69, 0.25, 572.1, 1038.4], [14, 69, 0.25, 638.6, 1038.4], [14, 67, 0.25, 680.6, 1044.9], [14, 66, 0.25, 722.7, 1051.4], [14, 64, 0.25, 764.8, 1057.9], [15, 62, 0.25, 826.4, 1064.4], [15, 62, 0.25, 868.4, 1064.4], [15, 64, 0.25, 910.5, 1057.9], [15, 66, 0.25, 952.6, 1051.4], [16, 64, 0.375, 1014.1, 1057.9], [16, 62, 0.125, 1071.5, 1064.4], [16, 62, 0.5, 1119.2, 1064.4]], slips: [], score: [248, 236.5, 1e3, 993] }, p3: { els: { controls: [216, 44, 1064, 221], play: [345.2, 52, 96, 36], record: [449.2, 52, 149.5, 36], tempo: [662.1, 62, 92, 16], metro: [830.1, 52, 132, 36], "coach-toggle": [1073.6, 98, 85.8, 36], "new-passage": [248, 148, 83.8, 34], "passage-chips": [343.8, 144, 904.2, 42], rep: [248, 196, 1e3, 56], "rep-title": [262, 222.5, 1, 1], listen: [262, 206, 125.8, 34], "rep-dots": [775.8, 218, 52, 10], "rep-note": [841.8, 211.8, 156, 22.5], "rep-actions": [1128.4, 209.3, 105.6, 27.5], "rep-ask": [401.8, 213.3, 360, 19.5] }, chips: [{ t: "Whole piece", r: [345.8, 148, 98.8, 32] }, { t: "5\u20138", r: [452.6, 146, 72.1, 36] }], bars: [[414.2, 507.2, 298.1, 65], [712.3, 507.2, 152.9, 71.5], [865.2, 520.2, 152.9, 65], [1018.1, 520.2, 148.9, 58.5], [329, 664.5, 279.7, 65], [608.7, 664.5, 187.8, 71.5], [796.4, 677.5, 187.8, 65], [984.2, 684, 182.8, 58.5], [329, 834.8, 271.2, 65], [600.2, 828.3, 208.3, 71.5], [808.5, 828.3, 208.3, 65], [1016.8, 841.3, 150.2, 78], [329, 993.4, 279.7, 65], [608.7, 993.4, 187.8, 71.5], [796.4, 1006.4, 187.8, 65], [984.2, 1012.9, 182.8, 58.5]], staff: [[520.2, 572.2], [520.2, 572.2], [520.2, 572.2], [520.2, 572.2], [677.5, 729.5], [677.5, 729.5], [677.5, 729.5], [677.5, 729.5], [834.8, 886.8], [834.8, 886.8], [834.8, 886.8], [834.8, 886.8], [1006.4, 1058.4], [1006.4, 1058.4], [1006.4, 1058.4], [1006.4, 1058.4]], notes: [[1, 66, 0.25, 553.5, 565.7], [1, 66, 0.25, 595.8, 565.7], [1, 67, 0.25, 638.1, 559.2], [1, 69, 0.25, 680.4, 552.7], [2, 69, 0.25, 742.2, 552.7], [2, 67, 0.25, 775.5, 559.2], [2, 66, 0.25, 808.9, 565.7], [2, 64, 0.25, 842.2, 572.2], [3, 62, 0.25, 895.1, 578.7], [3, 62, 0.25, 928.4, 578.7], [3, 64, 0.25, 961.8, 572.2], [3, 66, 0.25, 995.1, 565.7], [4, 66, 0.375, 1048, 565.7], [4, 64, 0.125, 1092.6, 572.2], [4, 64, 0.5, 1136.1, 572.2], [5, 66, 0.25, 431.3, 723], [5, 66, 0.25, 478.2, 723], [5, 67, 0.25, 525.2, 716.5], [5, 69, 0.25, 572.1, 710], [6, 69, 0.25, 638.6, 710], [6, 67, 0.25, 680.6, 716.5], [6, 66, 0.25, 722.7, 723], [6, 64, 0.25, 764.8, 729.5], [7, 62, 0.25, 826.4, 736], [7, 62, 0.25, 868.4, 736], [7, 64, 0.25, 910.5, 729.5], [7, 66, 0.25, 952.6, 723], [8, 64, 0.375, 1014.1, 729.5], [8, 62, 0.125, 1071.5, 736], [8, 62, 0.5, 1119.2, 736], [9, 64, 0.25, 431.3, 886.8], [9, 64, 0.25, 476.1, 886.8], [9, 66, 0.25, 520.9, 880.3], [9, 62, 0.25, 565.7, 893.3], [10, 64, 0.25, 630.1, 886.8], [10, 66, 0.125, 671.4, 880.3], [10, 67, 0.125, 703.8, 873.8], [10, 66, 0.25, 736.2, 880.3], [10, 62, 0.25, 777.5, 893.3], [11, 64, 0.25, 838.4, 886.8], [11, 66, 0.125, 879.7, 880.3], [11, 67, 0.125, 912.1, 873.8], [11, 66, 0.25, 944.5, 880.3], [11, 64, 0.25, 985.8, 886.8], [12, 62, 0.25, 1046.7, 893.3], [12, 64, 0.25, 1085.2, 886.8], [12, 57, 0.5, 1123.8, 912.8], [13, 66, 0.25, 431.3, 1051.9], [13, 66, 0.25, 478.2, 1051.9], [13, 67, 0.25, 525.2, 1045.4], [13, 69, 0.25, 572.1, 1038.9], [14, 69, 0.25, 638.6, 1038.9], [14, 67, 0.25, 680.6, 1045.4], [14, 66, 0.25, 722.7, 1051.9], [14, 64, 0.25, 764.8, 1058.4], [15, 62, 0.25, 826.4, 1064.9], [15, 62, 0.25, 868.4, 1064.9], [15, 64, 0.25, 910.5, 1058.4], [15, 66, 0.25, 952.6, 1051.9], [16, 64, 0.375, 1014.1, 1058.4], [16, 62, 0.125, 1071.5, 1064.9], [16, 62, 0.5, 1119.2, 1064.9]], slips: [{ r: [608.7, 656, 187.8, 92.5], t: "G\u266F instead of F\u266F" }], score: [248, 237, 1e3, 993] }, p2: { els: { controls: [216, 44, 1064, 264], play: [345.2, 52, 96, 36], record: [449.2, 52, 149.5, 36], tempo: [662.1, 62, 92, 16], metro: [830.1, 52, 132, 36], "coach-toggle": [1073.6, 98, 85.8, 36], "new-passage": [248, 148, 83.8, 34], "passage-chips": [343.8, 144, 904.2, 42], rep: [248, 196, 1e3, 99], "rep-title": [262, 244, 1, 1], listen: [262, 208.8, 110.7, 34], "rep-yes": [760.7, 206, 104, 39.5], "rep-no": [878.7, 206, 106.2, 39.5], "rep-dots": [998.9, 220.8, 10, 10], "rep-note": [1022.9, 214.5, 159.6, 22.5], "rep-actions": [1128.4, 255.5, 105.6, 27.5], "rep-ask": [386.7, 216, 360, 19.5] } }, pr: { els: { controls: [216, 44, 1064, 260.6], play: [345.2, 52, 96, 36], record: [449.2, 52, 149.5, 36], tempo: [662.1, 62, 92, 16], metro: [830.1, 52, 132, 36], "coach-toggle": [1073.6, 98, 85.8, 36], "new-passage": [248, 148, 83.8, 34], "passage-chips": [343.8, 144, 904.2, 42], rep: [248, 196, 1e3, 95.6], "rep-title": [262, 242.3, 1, 1], listen: [262, 206, 125.8, 34], "rep-dots": [775.8, 218, 38, 10], "rep-note": [827.8, 211.8, 195.3, 22.5], "rep-actions": [1022.2, 250, 211.8, 29.6], "rep-ask": [401.8, 213.3, 360, 19.5] } }, patches: { "p2-1": [{ f: "p2-1-a.png", r: [210, 44, 1070, 276] }, { f: "p2-1-b.png", r: [316, 632, 870, 168] }], "p2-2": [{ f: "p2-2-a.png", r: [210, 44, 1070, 276] }, { f: "p2-2-b.png", r: [316, 632, 870, 168] }], "p2-3": [{ f: "p2-3-a.png", r: [210, 44, 1070, 276] }, { f: "p2-3-b.png", r: [316, 632, 870, 168] }], "p3-ready": [{ f: "p3-ready-a.png", r: [210, 44, 1070, 276] }, { f: "p3-ready-b.png", r: [316, 632, 870, 168] }], p3: [{ f: "p3-a.png", r: [210, 44, 1070, 276] }, { f: "p3-b.png", r: [316, 632, 870, 168] }] }, coach: [912, 48, 368, 752] }, commits: { w: 760, h: 27191, tiles: [{ f: "commits-01.jpg", y: 0, h: 2540 }, { f: "commits-02.jpg", y: 2540, h: 2392 }, { f: "commits-03.jpg", y: 4932, h: 2530 }, { f: "commits-04.jpg", y: 7462, h: 2518 }, { f: "commits-05.jpg", y: 9980, h: 2506 }, { f: "commits-06.jpg", y: 12486, h: 2568 }, { f: "commits-07.jpg", y: 15054, h: 2436 }, { f: "commits-08.jpg", y: 17490, h: 2486 }, { f: "commits-09.jpg", y: 19976, h: 2634 }, { f: "commits-10.jpg", y: 22610, h: 2714 }, { f: "commits-11.jpg", y: 25324, h: 1867 }], rows: [{ y: 46, h: 64, when: "2026-11-23T13:14:43.000Z", who: "mkhanal3145", t: "Database: close idle pool connections before Neon sleeps and fall back to a direct connect" }, { y: 157, h: 69, when: "2026-11-16T14:44:18.000Z", who: "kava117", t: "Merge pull request #39 from kava117/practice-home-cleanup" }, { y: 226, h: 69, when: "2026-11-16T14:37:54.000Z", who: "mkhanal3145", t: "Welcome page: a piano that plays Ode to Joy from its stand, beside a shorter welcome" }, { y: 295, h: 69, when: "2026-11-16T14:32:53.000Z", who: "mkhanal3145", t: "Practice: the coach is back beside the score; toolbar buttons read as buttons" }, { y: 364, h: 69, when: "2026-11-16T14:16:36.000Z", who: "mkhanal3145", t: "Upright photo sits beside the upload, not in homr's work folder (homr copies its page ther" }, { y: 433, h: 69, when: "2026-11-16T14:14:40.000Z", who: "mkhanal3145", t: "Photos taken sideways or upside down are turned before homr or Claude reads them" }, { y: 502, h: 68, when: "2026-11-16T14:12:09.000Z", who: "mkhanal3145", t: "Scores: eighths and sixteenths are beamed by the beat when the file has no beams (scanned " }, { y: 617, h: 65, when: "2026-11-13T15:21:22.000Z", who: "mkhanal3145", t: "Review: a passage's bars open Practice on that passage" }, { y: 682, h: 65, when: "2026-11-13T15:20:20.000Z", who: "mkhanal3145", t: "Progress: a quiet dash where a past session has no piece, not the same sentence on every l" }, { y: 747, h: 65, when: "2026-11-13T15:19:49.000Z", who: "mkhanal3145", t: "Progress: minutes above each day's bar, and the running total beside Overall Time" }, { y: 812, h: 65, when: "2026-11-13T15:18:33.000Z", who: "mkhanal3145", t: "Settings: each setting saves as you change it; no Save button or leave-page warning" }, { y: 877, h: 65, when: "2026-11-13T15:17:18.000Z", who: "mkhanal3145", t: 'Practice: "next up" is a word in the accent, not a second filled colour' }, { y: 942, h: 65, when: "2026-11-13T15:01:06.000Z", who: "mkhanal3145", t: "Review: a piece with nothing played yet gets one quiet panel, not three empty ones" }, { y: 1007, h: 65, when: "2026-11-13T15:00:27.000Z", who: "mkhanal3145", t: "Progress: the empty charts drop their notes; the banner above already says how time gets h" }, { y: 1072, h: 65, when: "2026-11-13T14:59:28.000Z", who: "mkhanal3145", t: "Tests: Home's streak tile reads 1 day again; Review's tempo reads 90%" }, { y: 1137, h: 69, when: "2026-11-13T14:57:50.000Z", who: "mkhanal3145", t: "Home: back to Ava's layout (stat tiles, pieces beside the actions tile), keeping the sharp" }, { y: 1206, h: 65, when: "2026-11-13T14:55:36.000Z", who: "mkhanal3145", t: "Review: a quiet player for each take: round play button, a hairline to seek, the time" }, { y: 1271, h: 65, when: "2026-11-13T14:54:58.000Z", who: "mkhanal3145", t: "Review: dates read like the sessions list; the kept-count says the rest, so its note goes" }, { y: 1336, h: 71, when: "2026-11-13T14:54:03.000Z", who: "mkhanal3145", t: "Listen plays again: Tone's wrapped audio context makes its nodes with create*, not the con" }, { y: 1407, h: 64, when: "2026-11-13T14:52:47.000Z", who: "mkhanal3145", t: "Review: panels spaced once, footer lines up with the column" }, { y: 1518, h: 65, when: "2026-11-11T16:25:30.000Z", who: "actionproject-madhav", t: "Review page for takes, passages and the coach; keep the latest 10 takes per piece; Practic" }, { y: 1583, h: 65, when: "2026-11-11T16:24:53.000Z", who: "actionproject-madhav", t: "Practice: one quiet bar for playing; zoom, bars, recordings, coach and shortcuts in one me" }, { y: 1648, h: 65, when: "2026-11-11T16:22:57.000Z", who: "actionproject-madhav", t: "Home: previews drawn to fill the card, greeting instead of a stray heading" }, { y: 1713, h: 69, when: "2026-11-11T16:12:16.000Z", who: "actionproject-madhav", t: "Merge pull request #37 from kava117/practice-declutter" }, { y: 1782, h: 69, when: "2026-11-11T16:12:12.000Z", who: "actionproject-madhav", t: "Practice: one primary bar for Listen/Record, quieter everything else" }, { y: 1851, h: 69, when: "2026-11-11T16:09:56.000Z", who: "actionproject-madhav", t: "Merge pull request #36 from kava117/home-layout" }, { y: 1920, h: 69, when: "2026-11-11T16:09:48.000Z", who: "actionproject-madhav", t: "Home: laptop layout with even cards and readable score previews" }, { y: 1989, h: 69, when: "2026-11-11T16:01:46.000Z", who: "actionproject-madhav", t: "Merge pull request #35 from kava117/metro-sync" }, { y: 2058, h: 69, when: "2026-11-11T16:00:09.000Z", who: "actionproject-madhav", t: "Practice: lock metronome clicks to Listen's notes and cursor" }, { y: 2127, h: 69, when: "2026-11-11T15:57:57.000Z", who: "actionproject-madhav", t: "Merge pull request #34 from kava117/metro-on-record" }, { y: 2196, h: 69, when: "2026-11-11T15:57:25.000Z", who: "actionproject-madhav", t: "Home: sharp score previews on piece cards, no blur wash" }, { y: 2265, h: 69, when: "2026-11-11T15:54:48.000Z", who: "actionproject-madhav", t: "Practice: metronome only clicks while recording" }, { y: 2334, h: 65, when: "2026-11-11T15:50:37.000Z", who: "actionproject-madhav", t: "Fix: one DELETE /api/pieces route (merge of #30 and #33 left two)" }, { y: 2399, h: 69, when: "2026-11-11T15:46:34.000Z", who: "Astute3", t: "Merge pull request #33 from kava117/ui-cleanup" }, { y: 2468, h: 64, when: "2026-11-11T15:39:18.000Z", who: "actionproject-madhav", t: "Home: Start practicing until the piece has time on it, then Continue" }, { y: 2586, h: 65, when: "2026-11-11T15:39:18.000Z", who: "actionproject-madhav", t: "Home on a phone: stats side by side, Continue above the pieces" }, { y: 2651, h: 65, when: "2026-11-11T15:38:40.000Z", who: "actionproject-madhav", t: "Library: title and composer appear once a file is picked; untitled uploads get a tidy name" }, { y: 2716, h: 65, when: "2026-11-11T15:38:40.000Z", who: "actionproject-madhav", t: "Practice: don't repeat the passage tip in the toolbar while it shows by the score" }, { y: 2781, h: 65, when: "2026-11-11T15:38:40.000Z", who: "actionproject-madhav", t: "Practice: refit the score when the window narrows, until you zoom by hand" }, { y: 2846, h: 65, when: "2026-11-11T15:33:53.000Z", who: "actionproject-madhav", t: "Progress: today against the daily goal, in place of the disabled legend checkbox" }, { y: 2911, h: 65, when: "2026-11-11T15:33:52.000Z", who: "actionproject-madhav", t: "Progress: no stray dot on an empty Pieces Practiced ring" }, { y: 2976, h: 69, when: "2026-11-11T15:33:52.000Z", who: "actionproject-madhav", t: "Settings: save name, daily goal and tile line; real account delete" }, { y: 3045, h: 65, when: "2026-11-11T15:33:52.000Z", who: "actionproject-madhav", t: "Buttons: look disabled when they are" }, { y: 3110, h: 65, when: "2026-11-11T15:33:52.000Z", who: "actionproject-madhav", t: "Home stats: lining figures so 0h 0m doesn't read as oh om" }, { y: 3175, h: 65, when: "2026-11-11T15:33:52.000Z", who: "actionproject-madhav", t: "Starter scores: drop the movement title that printed the name twice" }, { y: 3240, h: 65, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Footer: taller Privacy and Terms links (were 17px)" }, { y: 3305, h: 65, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: 'Account tile: say "Not signed in" under a guest, not "Guest" twice' }, { y: 3370, h: 65, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Phone: don't clip focus rings in the sideways-scrolling rows" }, { y: 3435, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Practice on a phone: one line per toolbar row" }, { y: 3504, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Progress: readable numbers in the donuts" }, { y: 3573, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Progress: one scroll, smaller empty charts, sessions list last" }, { y: 3642, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Home: show the lead piece's whole thumbnail, actions beside it" }, { y: 3711, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Settings: no made-up email or account actions for guests" }, { y: 3780, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Library: style the file picker, put the upload form on one row" }, { y: 3849, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: 'Top bar: keep the space in "Sign in with Google"' }, { y: 3918, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Phone: one-row top bar and nav" }, { y: 3987, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Respect the hidden attribute everywhere" }, { y: 4056, h: 69, when: "2026-11-11T15:31:33.000Z", who: "actionproject-madhav", t: "Sign-in page: fix its markup, add a manuscript page beside the welcome tile" }, { y: 4125, h: 69, when: "2026-11-11T15:27:57.000Z", who: "Astute3", t: "Merge pull request #31 from kava117/kava/guest-accounts" }, { y: 4194, h: 69, when: "2026-11-11T15:26:44.000Z", who: "Astute3", t: "Merge pull request #30 from kava117/practice-ui-nits" }, { y: 4263, h: 65, when: "2026-11-11T15:26:09.000Z", who: "Astute3", t: "Merge branch 'main' into practice-ui-nits" }, { y: 4328, h: 69, when: "2026-11-11T15:13:33.000Z", who: "actionproject-madhav", t: "Merge pull request #32 from kava117/delete" }, { y: 4397, h: 69, when: "2026-11-11T15:08:26.000Z", who: "actionproject-madhav", t: "Add Ode to Joy and Minuet in G as starter pieces" }, { y: 4466, h: 65, when: "2026-11-11T14:59:00.000Z", who: "kava117", t: "code: adding delete functionality for pieces in your library" }, { y: 4531, h: 65, when: "2026-11-11T14:51:36.000Z", who: "actionproject-madhav", t: "Give each guest their own account and copy of the starter pieces" }, { y: 4596, h: 65, when: "2026-11-11T14:48:47.000Z", who: "actionproject-madhav", t: "Progress: list past practice sessions with date, pieces and length" }, { y: 4661, h: 65, when: "2026-11-11T14:45:05.000Z", who: "actionproject-madhav", t: "Library: delete a piece, with Undo" }, { y: 4726, h: 65, when: "2026-11-11T14:42:50.000Z", who: "actionproject-madhav", t: "Practice: Record is primary; takes use one player, no scroll list" }, { y: 4791, h: 69, when: "2026-11-11T14:38:08.000Z", who: "actionproject-madhav", t: "Merge pull request #29 from kava117/count-in-mute" }, { y: 4860, h: 64, when: "2026-11-11T14:37:44.000Z", who: "actionproject-madhav", t: "Practice: scroll the score with the cursor while music plays" }, { y: 4978, h: 65, when: "2026-11-11T14:34:30.000Z", who: "actionproject-madhav", t: "Practice: metronome toggle that keeps time through the take" }, { y: 5043, h: 65, when: "2026-11-11T14:32:23.000Z", who: "actionproject-madhav", t: "Cards: a quiet edge so the art reads against the page" }, { y: 5108, h: 65, when: "2026-11-11T14:32:16.000Z", who: "actionproject-madhav", t: "Home: quiet tile motion and a clearer library art strip" }, { y: 5173, h: 65, when: "2026-11-11T14:32:04.000Z", who: "actionproject-madhav", t: "Practice: toast and open Recordings when a take saves" }, { y: 5238, h: 65, when: "2026-11-11T14:31:51.000Z", who: "actionproject-madhav", t: "Home: staff-line card art and a taller lead piece" }, { y: 5303, h: 65, when: "2026-11-11T14:26:53.000Z", who: "actionproject-madhav", t: "Practice: Count-in toggle to mute the pre-record ticks" }, { y: 5368, h: 69, when: "2026-11-11T14:23:37.000Z", who: "actionproject-madhav", t: "Change live link to 'View App' format" }, { y: 5437, h: 69, when: "2026-11-11T11:24:02.000Z", who: "actionproject-madhav", t: "Merge pull request #28 from kava117/uiux1" }, { y: 5506, h: 71, when: "2026-11-11T03:47:25.000Z", who: "kava117", t: "revisions1.md: what round 1 changed, every string, caveats and bugs seen" }, { y: 5577, h: 71, when: "2026-11-11T03:45:50.000Z", who: "kava117", t: `Note that a rep's "clean" field is the page's "correct"` }, { y: 5648, h: 71, when: "2026-11-11T03:43:28.000Z", who: "kava117", t: "Layout holds at 200% zoom and with large text" }, { y: 5719, h: 71, when: "2026-11-11T03:40:33.000Z", who: "kava117", t: "Passages: Ctrl/Cmd+Z undoes a delete while its Undo is offered" }, { y: 5790, h: 71, when: "2026-11-11T03:39:35.000Z", who: "kava117", t: "Contrast: placeholders and text-box borders meet WCAG AA in both themes" }, { y: 5861, h: 71, when: "2026-11-11T03:39:35.000Z", who: "kava117", t: "Dark mode: a sage-green accent instead of turquoise" }, { y: 5932, h: 71, when: "2026-11-11T03:37:02.000Z", who: "kava117", t: "Sidebar: a top-bar toggle hides it, remembered between visits" }, { y: 6003, h: 71, when: "2026-11-11T03:36:25.000Z", who: "kava117", t: 'Header: "The Nice Plates" moves into the top bar, which gets tighter' }, { y: 6074, h: 71, when: "2026-11-11T03:35:25.000Z", who: "kava117", t: "Piece cards: a blurred render of the piece's own first page, around its title" }, { y: 6145, h: 71, when: "2026-11-11T03:33:17.000Z", who: "kava117", t: "Home and Library: piece cards fill the width" }, { y: 6216, h: 71, when: "2026-11-11T03:31:15.000Z", who: "kava117", t: "Home: practice time and streak at the top" }, { y: 6287, h: 71, when: "2026-11-11T03:30:29.000Z", who: "kava117", t: "Piece cards: practice time is a quiet line under the title, not a badge" }, { y: 6358, h: 71, when: "2026-11-11T03:28:24.000Z", who: "kava117", t: "Buttons: flat, 8px corners, quiet hover" }, { y: 6429, h: 71, when: "2026-11-11T03:27:29.000Z", who: "kava117", t: "Practice: a hint by the sheet music until the first passage is made" }, { y: 6500, h: 71, when: "2026-11-11T03:26:54.000Z", who: "kava117", t: `Onboarding: "Skip \u2014 I'm just starting out" applies beginner levels` }, { y: 6571, h: 71, when: "2026-11-11T03:26:31.000Z", who: "kava117", t: 'Library view size: "Cozy" is now "Large"' }, { y: 6642, h: 71, when: "2026-11-11T03:26:27.000Z", who: "kava117", t: 'Plain-language tutorial; "sheet music", not "score"' }, { y: 6713, h: 71, when: "2026-11-11T03:24:19.000Z", who: "kava117", t: "Uploads say what's happening: Uploading \u2192 Converting \u2192 Done, or Try again" }, { y: 6784, h: 71, when: "2026-11-11T03:22:56.000Z", who: "kava117", t: 'Practice page: "Change piece" goes back to Library' }, { y: 6855, h: 71, when: "2026-11-11T03:22:50.000Z", who: "kava117", t: 'Bars box: "e.g. 12\u201316", muted, so it reads as an example' }, { y: 6926, h: 71, when: "2026-11-11T03:22:42.000Z", who: "kava117", t: "Record yourself (was Record a take), with its own icon" }, { y: 6997, h: 71, when: "2026-11-11T03:22:24.000Z", who: "kava117", t: "Start practice is the main button; its words follow the session" }, { y: 7068, h: 71, when: "2026-11-11T03:21:39.000Z", who: "kava117", t: "Listen plays the music; the mic button is Auto-mark" }, { y: 7139, h: 71, when: "2026-11-11T03:17:08.000Z", who: "kava117", t: "Passages: + New passage, saved as they're made, delete always in reach" }, { y: 7210, h: 68, when: "2026-11-11T02:47:18.000Z", who: "kava117", t: "Merge pull request #27 from kava117/dev" }, { y: 7325, h: 65, when: "2026-11-09T18:15:40.000Z", who: "mkhanal3145", t: "Practice on a phone: the score fits, no mouse-only hint; the lane's \xD7 only after a take" }, { y: 7390, h: 64, when: "2026-11-09T18:15:40.000Z", who: "mkhanal3145", t: "Record a take: one width for all its labels, and the passage row steps aside during a take" }, { y: 7508, h: 65, when: "2026-11-09T18:15:40.000Z", who: "mkhanal3145", t: "Practice toolbar: actions on one line, Coach and zoom beside the passages, saved takes in " }, { y: 7573, h: 65, when: "2026-11-09T18:15:16.000Z", who: "mkhanal3145", t: "Top bar: the Terms line beside the sign-in buttons so the pair fits; on phones, a line of " }, { y: 7638, h: 65, when: "2026-11-09T17:06:32.000Z", who: "mkhanal3145", t: "Tests: looking back over a take, and the page still scrolls under the lane" }, { y: 7703, h: 65, when: "2026-11-09T17:06:32.000Z", who: "mkhanal3145", t: "Live lane: grab cursor, sideways only on touch, a focus ring" }, { y: 7768, h: 65, when: "2026-11-09T17:06:32.000Z", who: "mkhanal3145", t: "Live lane: look back over a take: drag, arrow keys, and a strip with the off notes marked" }, { y: 7833, h: 65, when: "2026-11-09T16:49:22.000Z", who: "mkhanal3145", t: "README: the count-in and the live lane" }, { y: 7898, h: 65, when: "2026-11-09T16:48:31.000Z", who: "mkhanal3145", t: "Tests: a take with a fake violin, count-in, in tune, lag under 80 ms" }, { y: 7963, h: 65, when: "2026-11-09T16:48:31.000Z", who: "mkhanal3145", t: "Record a take: count in a bar, start on the downbeat, show the live lane" }, { y: 8028, h: 65, when: "2026-11-09T16:48:31.000Z", who: "mkhanal3145", t: "Live lane: follow the top staff, keep held notes on the lane, name the pitch in a chip" }, { y: 8093, h: 65, when: "2026-11-09T16:48:31.000Z", who: "mkhanal3145", t: "Score events: say which staff each note is on" }, { y: 8158, h: 65, when: "2026-11-09T16:38:34.000Z", who: "mkhanal3145", t: "Live lane: colours for the score's notes and in tune / off, and its box" }, { y: 8223, h: 64, when: "2026-11-09T16:38:34.000Z", who: "mkhanal3145", t: "Live take: pitch on the audio thread, count-in ticks, the lane drawing" }, { y: 8334, h: 69, when: "2026-11-06T14:58:07.000Z", who: "kava117", t: "Merge pull request #26 from kava117/dev" }, { y: 8403, h: 69, when: "2026-11-06T14:39:07.000Z", who: "mkhanal3145", t: "Tests: Continue as guest signs in, skips onboarding, practices" }, { y: 8472, h: 69, when: "2026-11-06T14:38:08.000Z", who: "mkhanal3145", t: "Welcome: lay out the guest and Google buttons" }, { y: 8541, h: 69, when: "2026-11-06T14:38:00.000Z", who: "mkhanal3145", t: "Auth: guest controls in the top bar, Settings and sidebar" }, { y: 8610, h: 69, when: "2026-11-06T14:37:47.000Z", who: "mkhanal3145", t: "Welcome: Continue as guest next to Google sign-in" }, { y: 8679, h: 69, when: "2026-11-06T14:37:35.000Z", who: "mkhanal3145", t: "Auth: Continue as guest signs into the shared account" }, { y: 8748, h: 69, when: "2026-11-06T14:37:21.000Z", who: "mkhanal3145", t: "Users: name the shared guest account in one place" }, { y: 8817, h: 68, when: "2026-11-06T14:35:35.000Z", who: "kava117", t: "Merge pull request #25 from kava117/dev" }, { y: 8932, h: 65, when: "2026-11-05T17:38:21.000Z", who: "mkhanal3145", t: "Tests: a prose reply from Claude gets a second go" }, { y: 8997, h: 65, when: "2026-11-05T17:38:21.000Z", who: "mkhanal3145", t: "Photos: ask Claude once more when its reply isn't MusicXML" }, { y: 9062, h: 65, when: "2026-11-05T17:34:52.000Z", who: "mkhanal3145", t: "Render: 16 threads, so a minute-long photo read can't stall the site" }, { y: 9127, h: 65, when: "2026-11-05T17:34:52.000Z", who: "mkhanal3145", t: "Uploads: photos Claude reads don't queue behind one another" }, { y: 9192, h: 65, when: "2026-11-05T17:33:52.000Z", who: "mkhanal3145", t: "Tests: named takes, photo shrinking, every PDF page, and no music found" }, { y: 9257, h: 65, when: "2026-11-05T17:33:51.000Z", who: "mkhanal3145", t: "Photos: say so when there's no sheet music to read" }, { y: 9322, h: 65, when: "2026-11-05T17:33:12.000Z", who: "mkhanal3145", t: "Photos: send Claude every PDF page, and phone photos upright and under its size limit" }, { y: 9387, h: 65, when: "2026-11-05T17:30:27.000Z", who: "mkhanal3145", t: "Practice: name a take, and list the takes already saved" }, { y: 9452, h: 65, when: "2026-11-05T17:30:10.000Z", who: "mkhanal3145", t: "API: save a take's name, and list a piece's takes" }, { y: 9517, h: 64, when: "2026-11-05T17:30:04.000Z", who: "mkhanal3145", t: "Database: recordings have a name" }, { y: 9628, h: 69, when: "2026-11-04T14:46:31.000Z", who: "mkhanal3145", t: "Tests: Privacy, Terms and the sign-in agree line" }, { y: 9697, h: 69, when: "2026-11-04T14:46:15.000Z", who: "mkhanal3145", t: "Legal: styles for the policy pages and the agree line" }, { y: 9766, h: 69, when: "2026-11-04T14:46:05.000Z", who: "mkhanal3145", t: "Legal: agree to Terms and Privacy when signing in" }, { y: 9835, h: 69, when: "2026-11-04T14:45:49.000Z", who: "mkhanal3145", t: "Legal: Privacy and Terms links in the footer" }, { y: 9904, h: 68, when: "2026-11-04T14:45:40.000Z", who: "mkhanal3145", t: "Legal: /privacy and /terms routes" }, { y: 10026, h: 69, when: "2026-11-04T14:45:36.000Z", who: "mkhanal3145", t: "Legal: Privacy Policy and Terms of Use pages" }, { y: 10095, h: 69, when: "2026-11-04T00:19:41.000Z", who: "mkhanal3145", t: "Render: health check on /healthz" }, { y: 10164, h: 69, when: "2026-11-04T00:19:09.000Z", who: "mkhanal3145", t: "Database: time out dead Neon connections instead of hanging" }, { y: 10233, h: 65, when: "2026-11-04T00:07:34.000Z", who: "mkhanal3145", t: "Tests: /healthz is ok with a database and 503 without" }, { y: 10298, h: 68, when: "2026-11-04T00:07:34.000Z", who: "mkhanal3145", t: "Health: /healthz checks the database within 5 seconds" }, { y: 10413, h: 69, when: "2026-11-02T20:21:57.000Z", who: "mkhanal3145", t: "Tests: match the Progress empty banner's new wording" }, { y: 10482, h: 69, when: "2026-11-02T20:20:43.000Z", who: "mkhanal3145", t: "Progress: keep the zero-hint beside the donut" }, { y: 10551, h: 69, when: "2026-11-02T20:20:34.000Z", who: "mkhanal3145", t: "Progress: explain a zero on Pieces Practiced" }, { y: 10620, h: 69, when: "2026-11-02T20:20:29.000Z", who: "mkhanal3145", t: "Progress: Save it also gets the just-saved celebration" }, { y: 10689, h: 69, when: "2026-11-02T20:20:23.000Z", who: "mkhanal3145", t: "Tour: say how time reaches Progress" }, { y: 10758, h: 69, when: "2026-11-02T20:20:13.000Z", who: "mkhanal3145", t: "Progress: the just-saved banner gets a green edge" }, { y: 10827, h: 69, when: "2026-11-02T20:20:08.000Z", who: "mkhanal3145", t: "Progress: celebrate a session just saved from Practice" }, { y: 10896, h: 69, when: "2026-11-02T20:19:57.000Z", who: "mkhanal3145", t: "Practice: the See Progress link uses the accent" }, { y: 10965, h: 69, when: "2026-11-02T20:19:49.000Z", who: "mkhanal3145", t: "Practice: after Stop and save, link to Progress" }, { y: 11034, h: 69, when: "2026-11-02T20:19:44.000Z", who: "mkhanal3145", t: "Practice: titles on the timer buttons" }, { y: 11103, h: 69, when: "2026-11-02T20:19:41.000Z", who: "mkhanal3145", t: "Progress: fade empty charts so the note reads first" }, { y: 11172, h: 69, when: "2026-11-02T20:19:36.000Z", who: "mkhanal3145", t: "Progress: empty charts say so, instead of looking broken" }, { y: 11241, h: 69, when: "2026-11-02T20:19:25.000Z", who: "mkhanal3145", t: "Progress: style the empty banner like the rest of the site" }, { y: 11310, h: 69, when: "2026-11-02T20:19:15.000Z", who: "mkhanal3145", t: "Progress: a warmer empty banner" }, { y: 11379, h: 69, when: "2026-11-02T20:12:25.000Z", who: "mkhanal3145", t: "README: point the live link at the Render site" }, { y: 11448, h: 69, when: "2026-11-02T19:54:23.000Z", who: "mkhanal3145", t: "Tour: the first-visit card says how many steps" }, { y: 11517, h: 65, when: "2026-11-02T19:54:19.000Z", who: "mkhanal3145", t: "Tour: the ? is set in the headings' serif" }, { y: 11582, h: 69, when: "2026-11-02T19:54:09.000Z", who: "mkhanal3145", t: "Tour: friendlier words, and the site's spelling" }, { y: 11651, h: 69, when: "2026-11-02T19:53:50.000Z", who: "mkhanal3145", t: "Tour: the first-visit card carries the site's note" }, { y: 11720, h: 69, when: "2026-11-02T19:53:42.000Z", who: "mkhanal3145", t: "Tour: Esc puts the first-visit card away" }, { y: 11789, h: 69, when: "2026-11-02T19:53:35.000Z", who: "mkhanal3145", t: "Tour: no Skip on the last step" }, { y: 11858, h: 69, when: "2026-11-02T19:53:23.000Z", who: "mkhanal3145", t: 'Tour: "try it" on Practice: pick a passage for real' }, { y: 11927, h: 69, when: "2026-11-02T19:51:36.000Z", who: "mkhanal3145", t: "Tour: on close the lit box folds into the ?" }, { y: 11996, h: 69, when: "2026-11-02T19:51:21.000Z", who: "mkhanal3145", t: "Tour: no focus ring on Next after a mouse click" }, { y: 12065, h: 69, when: "2026-11-02T19:51:16.000Z", who: "mkhanal3145", t: "Tour: the dots jump straight to a step" }, { y: 12134, h: 69, when: "2026-11-02T19:50:56.000Z", who: "mkhanal3145", t: "Tour: a click on the dimmed page shakes the card" }, { y: 12203, h: 69, when: "2026-11-02T19:50:30.000Z", who: "mkhanal3145", t: "Tour: one ring spreads from the lit box when it lands" }, { y: 12272, h: 69, when: "2026-11-02T19:50:20.000Z", who: "mkhanal3145", t: "Tour: the words slide in from the side the step lies on" }, { y: 12341, h: 69, when: "2026-11-02T19:50:01.000Z", who: "mkhanal3145", t: "Tour: a notch on the card points at what's lit" }, { y: 12410, h: 68, when: "2026-11-02T19:49:46.000Z", who: "mkhanal3145", t: "Tour: the lit box keeps the corners of what it lights" }, { y: 12532, h: 69, when: "2026-11-02T19:49:39.000Z", who: "mkhanal3145", t: 'Tour: say "2 of 5" beside the dots' }, { y: 12601, h: 65, when: "2026-11-02T19:49:24.000Z", who: "mkhanal3145", t: "Tour: the first-visit card matches the step card" }, { y: 12666, h: 69, when: "2026-11-02T19:49:14.000Z", who: "mkhanal3145", t: "Tour: the card wears the site's border and hard edge" }, { y: 12735, h: 69, when: "2026-11-02T14:43:46.000Z", who: "mkhanal3145", t: "Tour: offer it once on the first visit to Home and Practice" }, { y: 12804, h: 69, when: "2026-11-02T14:43:45.000Z", who: "mkhanal3145", t: "Tour: a ? in the top bar walks through the page" }, { y: 12873, h: 69, when: "2026-11-02T14:28:41.000Z", who: "kava117", t: "Merge pull request #24 from kava117/proficiencylevel" }, { y: 12942, h: 65, when: "2026-11-02T14:23:23.000Z", who: "mkhanal3145", t: "Settings: show the playing levels under the account" }, { y: 13007, h: 65, when: "2026-11-02T14:22:59.000Z", who: "mkhanal3145", t: "Users: store the four playing levels from onboarding" }, { y: 13072, h: 65, when: "2026-11-02T14:22:36.000Z", who: "mkhanal3145", t: "Merge main into proficiencylevel" }, { y: 13137, h: 69, when: "2026-11-02T02:57:32.000Z", who: "Astute3", t: "Merge pull request #23 from kava117/dev" }, { y: 13206, h: 68, when: "2026-11-02T02:21:01.000Z", who: "ZSRoach", t: "Setup user experience-level for onboarding/advice" }, { y: 13321, h: 65, when: "2026-10-29T17:17:50.000Z", who: "mkhanal3145", t: "Tests and README: drop the notes that were deleted, and the .PDF bug that's fixed" }, { y: 13386, h: 68, when: "2026-10-29T17:13:36.000Z", who: "Astute3", t: "Merge pull request #19 from kava117/dev" }, { y: 13501, h: 69, when: "2026-10-28T18:40:26.000Z", who: "mkhanal3145", t: "Merge main into dev: Robert's README and the .md cleanup" }, { y: 13570, h: 65, when: "2026-10-28T18:31:57.000Z", who: "mkhanal3145", t: "Score marks: one colour for a slip, no glow on a clean go" }, { y: 13635, h: 65, when: "2026-10-28T18:31:57.000Z", who: "mkhanal3145", t: "Listen: simpler checking, one go at a time" }, { y: 13700, h: 65, when: "2026-10-28T18:31:57.000Z", who: "mkhanal3145", t: "Add basic-pitch's Apache-2.0 licence" }, { y: 13765, h: 69, when: "2026-10-28T14:24:57.000Z", who: "actionproject-madhav", t: "Merge pull request #21 from kava117/listen" }, { y: 13834, h: 71, when: "2026-10-28T14:24:41.000Z", who: "actionproject-madhav", t: "Practice: Listen hears each go at a passage and marks the rep" }, { y: 13905, h: 69, when: "2026-10-28T13:54:37.000Z", who: "actionproject-madhav", t: "Merge pull request #20 from kava117/homr-azure" }, { y: 13974, h: 71, when: "2026-10-28T13:53:01.000Z", who: "actionproject-madhav", t: "Photos: read them with homr on Azure, and with Claude when it can't" }, { y: 14045, h: 71, when: "2026-10-28T13:40:35.000Z", who: "Astute3", t: "README: bring up to date with main" }, { y: 14116, h: 64, when: "2026-10-28T13:23:33.000Z", who: "Astute3", t: "Cleaning up .md files that don't need to live on main" }, { y: 14227, h: 69, when: "2026-10-26T17:56:57.000Z", who: "mkhanal3145", t: "Links: after five seconds, say the server may be waking up" }, { y: 14296, h: 69, when: "2026-10-26T17:56:51.000Z", who: "mkhanal3145", t: "Score: dragging bars or a handle no longer selects text" }, { y: 14365, h: 69, when: "2026-10-26T15:50:09.000Z", who: "mkhanal3145", t: "Coach: call the piece by its name in the library" }, { y: 14434, h: 69, when: "2026-10-26T15:46:09.000Z", who: "mkhanal3145", t: "database: look the demo user up once, not on every call" }, { y: 14503, h: 65, when: "2026-10-26T15:43:31.000Z", who: "mkhanal3145", t: "Coach: bar links say what a click does" }, { y: 14568, h: 69, when: "2026-10-26T15:43:23.000Z", who: "mkhanal3145", t: "Coach: a screen reader hears each answer once" }, { y: 14637, h: 65, when: "2026-10-26T15:40:31.000Z", who: "mkhanal3145", t: "Coach: the next step in the display serif, like a written note" }, { y: 14702, h: 69, when: "2026-10-26T15:39:49.000Z", who: "mkhanal3145", t: "Coach: say it's reading instead of three dots, and draw the answer in" }, { y: 14771, h: 69, when: "2026-10-26T15:38:24.000Z", who: "mkhanal3145", t: "Coach: the page's own field and an Ask button" }, { y: 14840, h: 69, when: "2026-10-26T15:37:21.000Z", who: "mkhanal3145", t: "Coach: greet with the piece's name, start from plain questions" }, { y: 14909, h: 69, when: "2026-10-26T15:36:18.000Z", who: "mkhanal3145", t: "Coach: say what it's looking at under its name" }, { y: 14978, h: 68, when: "2026-10-26T15:35:07.000Z", who: "mkhanal3145", t: "Coach: a button under the answer sets up its next step" }, { y: 15100, h: 69, when: "2026-10-26T15:34:13.000Z", who: "mkhanal3145", t: "Coach: bar numbers in an answer point at the score" }, { y: 15169, h: 69, when: "2026-10-26T15:29:47.000Z", who: "mkhanal3145", t: "Links answer the click at once while the next page loads" }, { y: 15238, h: 69, when: "2026-10-26T15:25:57.000Z", who: "mkhanal3145", t: "Sidebar: fetch a page while the pointer rests on its link" }, { y: 15307, h: 69, when: "2026-10-26T15:22:48.000Z", who: "mkhanal3145", t: "database: reuse Postgres connections instead of one per query" }, { y: 15376, h: 69, when: "2026-10-26T15:22:48.000Z", who: "mkhanal3145", t: "gunicorn.conf.py: four threads, so one slow page doesn't block the rest" }, { y: 15445, h: 69, when: "2026-10-26T15:07:37.000Z", who: "mkhanal3145", t: "Coach panel: the box's example names the picked passage" }, { y: 15514, h: 69, when: "2026-10-26T15:07:34.000Z", who: "mkhanal3145", t: "Coach panel: a failed question goes back in the box" }, { y: 15583, h: 69, when: "2026-10-26T15:07:31.000Z", who: "mkhanal3145", t: "Coach panel: a new answer scrolls its question to the top" }, { y: 15652, h: 69, when: "2026-10-26T15:07:28.000Z", who: "mkhanal3145", t: "Coach panel: an answer's first line is set as the next step" }, { y: 15721, h: 69, when: "2026-10-26T15:07:25.000Z", who: "mkhanal3145", t: "Coach prompt: build on earlier answers instead of repeating them" }, { y: 15790, h: 69, when: "2026-10-26T15:07:22.000Z", who: "mkhanal3145", t: "Coach prompt: dates the way people say them" }, { y: 15859, h: 69, when: "2026-10-26T15:07:19.000Z", who: "mkhanal3145", t: "Coach prompt: point at the page's own controls" }, { y: 15928, h: 69, when: "2026-10-26T15:07:16.000Z", who: "mkhanal3145", t: "Coach prompt: the first line is the next step, about 60 words" }, { y: 15997, h: 65, when: "2026-10-26T15:07:13.000Z", who: "mkhanal3145", t: "README: the coach, its endpoint and COACH_MODEL" }, { y: 16062, h: 65, when: "2026-10-26T15:07:10.000Z", who: "mkhanal3145", t: "Coach panel: below 900px it's a sheet from the bottom" }, { y: 16127, h: 69, when: "2026-10-26T15:07:07.000Z", who: "mkhanal3145", t: "Coach panel: before the first question, three suggestions" }, { y: 16196, h: 69, when: "2026-10-26T15:07:04.000Z", who: "mkhanal3145", t: "Coach panel: ask, and the answer comes back in the thread" }, { y: 16265, h: 69, when: "2026-10-26T15:07:01.000Z", who: "mkhanal3145", t: "Practice page: Coach opens a panel beside the score" }, { y: 16334, h: 65, when: "2026-10-26T15:06:58.000Z", who: "mkhanal3145", t: "Tests: a musician with no practice yet gets an empty record" }, { y: 16399, h: 65, when: "2026-10-26T15:06:55.000Z", who: "mkhanal3145", t: "Tests: the hourly limit, and that it opens again an hour on" }, { y: 16464, h: 65, when: "2026-10-26T15:06:52.000Z", who: "mkhanal3145", t: "Tests: no key, a failed call and stray markdown all come out plain" }, { y: 16529, h: 69, when: "2026-10-26T15:06:49.000Z", who: "mkhanal3145", t: "Tests: bad questions are 400s that never reach Claude" }, { y: 16598, h: 65, when: "2026-10-26T15:06:46.000Z", who: "mkhanal3145", t: "Tests: the conversation goes back with each question, cut at a question" }, { y: 16663, h: 65, when: "2026-10-26T15:06:43.000Z", who: "mkhanal3145", t: "Tests: the coach reads your own record, and never someone else's piece" }, { y: 16728, h: 69, when: "2026-10-26T15:06:40.000Z", who: "mkhanal3145", t: "POST /api/coach: a question in, an answer from your own record out" }, { y: 16797, h: 65, when: "2026-10-26T15:06:37.000Z", who: "mkhanal3145", t: "coach.py: 40 questions an hour per account" }, { y: 16862, h: 69, when: "2026-10-26T15:06:34.000Z", who: "mkhanal3145", t: "coach.py: check the conversation before it goes back to Claude" }, { y: 16931, h: 69, when: "2026-10-26T15:06:31.000Z", who: "mkhanal3145", t: "coach.py: ask Claude, and say plainly when it can't answer" }, { y: 17e3, h: 69, when: "2026-10-26T15:06:28.000Z", who: "mkhanal3145", t: "coach.py: what the coach is told" }, { y: 17069, h: 69, when: "2026-10-26T15:06:25.000Z", who: "mkhanal3145", t: "coach.py: the practice record as Claude will read it" }, { y: 17138, h: 69, when: "2026-10-26T15:06:22.000Z", who: "mkhanal3145", t: "database: getPracticeRecord, all the coach reads in one connection" }, { y: 17207, h: 69, when: "2026-10-26T15:06:19.000Z", who: "mkhanal3145", t: "Passages: the picked chip leaves its dots to the rep row" }, { y: 17276, h: 69, when: "2026-10-26T15:06:16.000Z", who: "mkhanal3145", t: "Passages: at most five rep dots per passage" }, { y: 17345, h: 69, when: "2026-10-26T15:06:13.000Z", who: "mkhanal3145", t: "Practice page: the pinned toolbar is one flat bar across the column" }, { y: 17414, h: 68, when: "2026-10-26T13:50:46.000Z", who: "kava117", t: "Merge pull request #17 from kava117/practice-sessions" }, { y: 17536, h: 68, when: "2026-10-26T13:19:27.000Z", who: "ZSRoach", t: "Merge pull request #16 from kava117/bug-fixes" }, { y: 17651, h: 65, when: "2026-10-24T18:43:56.000Z", who: "mkhanal3145", t: "Tests: photos go to Haiku with no fallback" }, { y: 17716, h: 65, when: "2026-10-24T18:43:23.000Z", who: "mkhanal3145", t: "README: Haiku is the default model for photos" }, { y: 17781, h: 65, when: "2026-10-24T18:43:23.000Z", who: "mkhanal3145", t: "Photos: log the model and tokens each upload used, so the cost shows in Render's log" }, { y: 17846, h: 65, when: "2026-10-24T18:43:23.000Z", who: "mkhanal3145", t: "Photos: read with Claude Haiku 5.5 by default, a twentieth of Sonnet's price; no fallback " }, { y: 17911, h: 65, when: "2026-10-24T17:41:18.000Z", who: "mkhanal3145", t: "Tests: Progress saves time left on the timer, and explains an empty page" }, { y: 17976, h: 65, when: "2026-10-24T17:41:18.000Z", who: "mkhanal3145", t: "Progress: time left on the timer gets a Save button; an empty page says how to save practi" }, { y: 18041, h: 65, when: "2026-10-24T17:34:21.000Z", who: "mkhanal3145", t: "Startup log says which database the app uses, and warns when Render runs on SQLite" }, { y: 18106, h: 65, when: "2026-10-24T17:32:45.000Z", who: "mkhanal3145", t: "Tests: skip the old-SQLite-file migration test on Postgres" }, { y: 18171, h: 65, when: "2026-10-24T17:30:05.000Z", who: "mkhanal3145", t: "render.yaml: ask for DATABASE_URL" }, { y: 18236, h: 65, when: "2026-10-24T17:30:05.000Z", who: "mkhanal3145", t: "README: DATABASE_URL keeps accounts and sessions across Render restarts" }, { y: 18301, h: 65, when: "2026-10-24T17:29:57.000Z", who: "mkhanal3145", t: "Requirements: psycopg for Postgres" }, { y: 18366, h: 65, when: "2026-10-24T17:29:57.000Z", who: "mkhanal3145", t: "Tests: passages tests read the database through get_db, so they run on Postgres too" }, { y: 18431, h: 69, when: "2026-10-24T17:29:57.000Z", who: "mkhanal3145", t: "Database: use Postgres when DATABASE_URL is set, SQLite otherwise" }, { y: 18500, h: 65, when: "2026-10-24T17:11:59.000Z", who: "mkhanal3145", t: "Browser test: the player test opens Air by id, since /practice now opens the latest piece" }, { y: 18565, h: 65, when: "2026-10-24T17:09:38.000Z", who: "mkhanal3145", t: "README: passages have handles" }, { y: 18630, h: 65, when: "2026-10-24T17:09:38.000Z", who: "mkhanal3145", t: "PRACTICE_PLAN.md: the two-thumb slider, moved onto the score as handles" }, { y: 18695, h: 65, when: "2026-10-24T17:09:37.000Z", who: "mkhanal3145", t: "Browser test: upload your own piece from Library and Home, then practice a passage of it" }, { y: 18760, h: 65, when: "2026-10-24T17:09:14.000Z", who: "mkhanal3145", t: "Browser test: the passage handles move each end and can't cross" }, { y: 18825, h: 65, when: "2026-10-24T17:08:00.000Z", who: "mkhanal3145", t: "Passages: the hint and the Keys list say how the handles work" }, { y: 18890, h: 69, when: "2026-10-24T17:08:00.000Z", who: "mkhanal3145", t: "Passages: two handles on the score to move the first or last bar" }, { y: 18959, h: 69, when: "2026-10-24T16:59:05.000Z", who: "mkhanal3145", t: "Passages: remember the passage before the first rep starts the timer" }, { y: 19028, h: 69, when: "2026-10-24T16:45:09.000Z", who: "mkhanal3145", t: "Practice: say the score is loading, and stop giving up after a few seconds" }, { y: 19097, h: 69, when: "2026-10-24T16:19:15.000Z", who: "mkhanal3145", t: "Library: Upload says it's reading the sheet, and can't be pressed twice" }, { y: 19166, h: 65, when: "2026-10-24T16:19:15.000Z", who: "mkhanal3145", t: "Landing page: one real sentence instead of the placeholder" }, { y: 19231, h: 69, when: "2026-10-24T16:19:15.000Z", who: "mkhanal3145", t: "New Google accounts start with Bach's Air" }, { y: 19300, h: 69, when: "2026-10-24T16:19:15.000Z", who: "mkhanal3145", t: "Practice: the sidebar link opens the piece looked at last" }, { y: 19369, h: 65, when: "2026-10-24T14:13:55.000Z", who: "mkhanal3145", t: "README and ISSUES.md: passages, their routes and tables, and what this branch fixed" }, { y: 19434, h: 69, when: "2026-10-24T14:13:55.000Z", who: "mkhanal3145", t: "Home: Continue practicing and Upload, instead of two ways into the library" }, { y: 19503, h: 69, when: "2026-10-24T14:13:55.000Z", who: "mkhanal3145", t: "Practice page: pick bars on the score, loop them, count clean reps" }, { y: 19572, h: 69, when: "2026-10-24T14:13:55.000Z", who: "mkhanal3145", t: "Practice API: huge ids, non-text notes and empty takes get a 400, not a 500" }, { y: 19641, h: 68, when: "2026-10-24T14:09:03.000Z", who: "mkhanal3145", t: "Passages: make, list and remove them, and count each time through" }, { y: 19756, h: 71, when: "2026-10-21T16:56:10.000Z", who: "Astute3", t: "Practice page: keep the controls pinned while the score scrolls" }, { y: 19827, h: 71, when: "2026-10-21T16:48:35.000Z", who: "Astute3", t: "Practice page: Play the score on a piano, with the cursor following" }, { y: 19898, h: 70, when: "2026-10-21T16:48:35.000Z", who: "Astute3", t: "PLAYBACK_PLAN.md: plan for a score player and a take check" }, { y: 20022, h: 71, when: "2026-10-21T15:34:28.000Z", who: "Astute3", t: "README and ISSUES.md: mark the fix-first changes done" }, { y: 20093, h: 71, when: "2026-10-21T15:34:00.000Z", who: "Astute3", t: "Practice timer: server state is the truth, pause on leave, 4 h cap, save once" }, { y: 20164, h: 71, when: "2026-10-21T15:27:45.000Z", who: "Astute3", t: "Top bar: Log out for signed-in users, Sign in with Google for guests" }, { y: 20235, h: 71, when: "2026-10-21T15:26:23.000Z", who: "Astute3", t: "Gunicorn threads: 1 worker x 4 threads, one conversion at a time" }, { y: 20306, h: 71, when: "2026-10-21T15:23:57.000Z", who: "Astute3", t: "Upload guards: file-type allow-list, 20 MB limit, temp cleanup" }, { y: 20377, h: 89, when: "2026-10-21T14:59:39.000Z", who: "Astute3", t: "Ran a full test suite using claude, then started to figure out how to fix.. committed test" }, { y: 20466, h: 68, when: "2026-10-21T13:54:01.000Z", who: "kava117", t: "Merge pull request #14 from kava117/MusicRender" }, { y: 20581, h: 88, when: "2026-10-19T12:54:10.000Z", who: "mkhanal3145", t: "Every page reads and writes the database: timer saves Sessions, Record saves Recordings, H" }, { y: 20716, h: 65, when: "2026-10-18T23:44:11.000Z", who: "mkhanal3145", t: "Trim pasted whitespace off the Anthropic key and workspace id" }, { y: 20781, h: 65, when: "2026-10-18T23:36:49.000Z", who: "mkhanal3145", t: "README: how it fits together as one picture, and what Render needs" }, { y: 20846, h: 65, when: "2026-10-18T23:33:09.000Z", who: "mkhanal3145", t: "Log why an upload could not be read" }, { y: 20911, h: 65, when: "2026-10-18T23:31:17.000Z", who: "actionproject-madhav", t: "Merge remote-tracking branch 'kava/main' into MusicRender" }, { y: 20976, h: 65, when: "2026-10-18T23:19:53.000Z", who: "mkhanal3145", t: "Sidebar and Settings show the signed-in account; Settings signs in or out" }, { y: 21041, h: 65, when: "2026-10-18T23:05:58.000Z", who: "mkhanal3145", t: "Sonnet reads dotted rhythms that Haiku misses; CLAUDE_MODEL still overrides" }, { y: 21106, h: 65, when: "2026-10-18T20:44:07.000Z", who: "mkhanal3145", t: "Photos on a small server: a Claude vision model writes the MusicXML when an ANTHROPIC_API_" }, { y: 21171, h: 64, when: "2026-10-18T16:48:49.000Z", who: "mkhanal3145", t: "A failed or cancelled Google sign-in lands in the app as the demo user" }, { y: 21282, h: 64, when: "2026-10-17T06:08:29.000Z", who: "Astute3", t: "Update README.md" }, { y: 21393, h: 65, when: "2026-10-15T21:12:45.000Z", who: "mkhanal3145", t: "Free hosting: decline photo uploads instead of crashing, keep one piece in the library, ev" }, { y: 21458, h: 69, when: "2026-10-15T17:41:44.000Z", who: "ZSRoach", t: "Merge pull request #12 from kava117/MusicRender" }, { y: 21527, h: 69, when: "2026-10-15T17:41:39.000Z", who: "mkhanal3145", t: "Render: one free web service runs the site" }, { y: 21596, h: 69, when: "2026-10-15T17:41:39.000Z", who: "mkhanal3145", t: "Run with or without Google keys after the login merge" }, { y: 21665, h: 65, when: "2026-10-15T17:38:43.000Z", who: "ZSRoach", t: "Merge branch 'main' into MusicRender" }, { y: 21730, h: 69, when: "2026-10-15T17:14:53.000Z", who: "kava117", t: "Merge pull request #13 from kava117/loginsession" }, { y: 21799, h: 65, when: "2026-10-15T17:08:00.000Z", who: "kava117", t: "Merge branch 'main' into loginsession" }, { y: 21864, h: 69, when: "2026-10-15T17:03:59.000Z", who: "mkhanal3145", t: "pages: every button goes somewhere, every page says which one it is" }, { y: 21933, h: 69, when: "2026-10-15T17:03:56.000Z", who: "ZSRoach", t: "Comment adjustment" }, { y: 22002, h: 69, when: "2026-10-15T16:56:10.000Z", who: "mkhanal3145", t: "pages: follow the new routes" }, { y: 22071, h: 65, when: "2026-10-15T16:55:42.000Z", who: "mkhanal3145", t: "Merge main into MusicRender: keep Ava's login styles and the score styles" }, { y: 22136, h: 69, when: "2026-10-15T16:53:58.000Z", who: "ZSRoach", t: "Merge Ava's login pages" }, { y: 22205, h: 69, when: "2026-10-15T16:53:35.000Z", who: "mkhanal3145", t: "ml: the site runs without the pipeline installed" }, { y: 22274, h: 69, when: "2026-10-15T16:53:35.000Z", who: "mkhanal3145", t: "ml: the library uploads a sheet, the database keeps it, the practice page shows it" }, { y: 22343, h: 65, when: "2026-10-15T16:53:35.000Z", who: "mkhanal3145", t: "Merge main into MusicRender: keep main's practice route, add the score styles" }, { y: 22408, h: 65, when: "2026-10-15T16:47:28.000Z", who: "kava117", t: "fix: fixing filepaths for login and google" }, { y: 22473, h: 65, when: "2026-10-15T16:29:22.000Z", who: "kava117", t: "fix: changing button name to mention login in w google" }, { y: 22538, h: 64, when: "2026-10-15T15:14:44.000Z", who: "kava117", t: "code: added login and google pages to app rendering" }, { y: 22656, h: 65, when: "2026-10-15T15:14:04.000Z", who: "kava117", t: "style: added extra styling for guest page" }, { y: 22721, h: 65, when: "2026-10-15T15:13:35.000Z", who: "kava117", t: "refactor: rewrote guest page to just be a big login screen, added google sign in button" }, { y: 22786, h: 69, when: "2026-10-15T14:12:09.000Z", who: "kava117", t: "refactor: adding potential login/logout button in comments" }, { y: 22855, h: 65, when: "2026-10-15T14:10:34.000Z", who: "kava117", t: "code: added skeletons of login + google page for googleoauth" }, { y: 22920, h: 69, when: "2026-10-15T03:35:46.000Z", who: "ZSRoach", t: "Merge pull request #10 from kava117/ml" }, { y: 22989, h: 64, when: "2026-10-15T03:14:49.000Z", who: "Astute3", t: "Merge pull request #4 from kava117/pdf-to-midi" }, { y: 23100, h: 69, when: "2026-10-14T03:37:51.000Z", who: "ZSRoach", t: "app.py session changes" }, { y: 23169, h: 68, when: "2026-10-14T03:27:56.000Z", who: "ZSRoach", t: "Database.py changes" }, { y: 23284, h: 68, when: "2026-10-13T15:52:39.000Z", who: "mkhanal3145", t: "ml: API for Robert's sheet-to-MIDI pipeline and for recordings" }, { y: 23399, h: 69, when: "2026-10-08T17:49:16.000Z", who: "ZSRoach", t: "App.py changes" }, { y: 23468, h: 69, when: "2026-10-08T17:47:14.000Z", who: "ZSRoach", t: "Requirements.txt additions" }, { y: 23537, h: 69, when: "2026-10-08T17:46:39.000Z", who: "ZSRoach", t: "gitignore changes" }, { y: 23606, h: 69, when: "2026-10-08T17:46:02.000Z", who: "ZSRoach", t: "gitignore additions" }, { y: 23675, h: 69, when: "2026-10-08T17:45:44.000Z", who: "ZSRoach", t: "database.py changes" }, { y: 23744, h: 65, when: "2026-10-08T16:57:58.000Z", who: "kava117", t: "requirements: created requirements.txt with all current necessary installations" }, { y: 23809, h: 64, when: "2026-10-08T16:24:12.000Z", who: "ZSRoach", t: "added venv to gitignore" }, { y: 23920, h: 65, when: "2026-10-05T21:30:39.000Z", who: "kava117", t: "merging: commiting incoming changes from newpagesbetter over main" }, { y: 23985, h: 69, when: "2026-10-05T15:50:09.000Z", who: "Astute3", t: "Merge pull request #6 from kava117/new-pages" }, { y: 24054, h: 69, when: "2026-10-05T15:48:12.000Z", who: "ZSRoach", t: "brought over the footer additions" }, { y: 24123, h: 69, when: "2026-10-05T14:46:12.000Z", who: "Astute3", t: "Merge pull request #7 from kava117/database.1" }, { y: 24192, h: 65, when: "2026-10-05T14:42:58.000Z", who: "Astute3", t: "Merge branch 'main' into database.1" }, { y: 24257, h: 69, when: "2026-10-05T14:31:10.000Z", who: "ZSRoach", t: "Typo fix" }, { y: 24326, h: 64, when: "2026-10-05T14:25:04.000Z", who: "ZSRoach", t: "Removed testing routes" }, { y: 24437, h: 68, when: "2026-10-04T20:06:12.000Z", who: "ZSRoach", t: "Initial practice page sheet music rendering" }, { y: 24552, h: 65, when: "2026-10-02T21:38:01.000Z", who: "kava117", t: "merge fix: deleting old html files to merge w main" }, { y: 24617, h: 65, when: "2026-10-02T21:33:52.000Z", who: "kava117", t: "docs: removing to-do comments for connecting sidebar buttons" }, { y: 24682, h: 65, when: "2026-10-02T21:32:16.000Z", who: "kava117", t: "code: added practice page (empty rn) w header n sidebar" }, { y: 24747, h: 65, when: "2026-10-02T21:29:13.000Z", who: "kava117", t: "code: added settings page w/ functional header n sidebar" }, { y: 24812, h: 65, when: "2026-10-02T21:22:04.000Z", who: "kava117", t: "code: added progress page w/ functional header n sidebar" }, { y: 24877, h: 65, when: "2026-10-02T21:20:31.000Z", who: "kava117", t: "code: added library page w/ functional header n sidebar" }, { y: 24942, h: 65, when: "2026-10-02T21:18:44.000Z", who: "kava117", t: "refactor: added new pages to flask template rendering" }, { y: 25007, h: 65, when: "2026-10-02T21:01:58.000Z", who: "kava117", t: "code: added settings page WITH header/sidebar" }, { y: 25072, h: 65, when: "2026-10-02T21:01:58.000Z", who: "kava117", t: "code: added the library page WITHOUT header/sidebar" }, { y: 25137, h: 64, when: "2026-10-02T21:01:58.000Z", who: "kava117", t: "code: added new progress page WITHOUT header/sidebar" }, { y: 25248, h: 68, when: "2026-10-01T16:32:12.000Z", who: "ZSRoach", t: "Merge pull request #3 from kava117/header-footer" }, { y: 25370, h: 65, when: "2026-10-01T14:56:14.000Z", who: "kava117", t: "code: app now implements jinja templates" }, { y: 25435, h: 65, when: "2026-10-01T14:55:08.000Z", who: "kava117", t: "style: added styling for new footer template" }, { y: 25500, h: 65, when: "2026-10-01T14:54:27.000Z", who: "kava117", t: "code: footer template that can be reused on any page" }, { y: 25565, h: 65, when: "2026-10-01T14:54:12.000Z", who: "kava117", t: "code: header template that can be reused on any page" }, { y: 25630, h: 65, when: "2026-10-01T14:53:56.000Z", who: "kava117", t: "code: sidebar template that can be reused on any page" }, { y: 25695, h: 64, when: "2026-10-01T14:53:02.000Z", who: "kava117", t: "refactor: moved to /templates and added jinja header/footer/sidebar templates" }, { y: 25806, h: 68, when: "2026-09-30T21:41:30.000Z", who: "ZSRoach", t: "Table Updates" }, { y: 25921, h: 89, when: "2026-09-28T14:44:06.000Z", who: "Astute3", t: "updated file conveter with homr implementation.. now staged as a pipeline where any user c" }, { y: 26010, h: 65, when: "2026-09-28T13:16:39.000Z", who: "Astute3", t: "framework that we can use to convert uploaded PDFs to Midi files" }, { y: 26075, h: 68, when: "2026-09-28T04:36:05.000Z", who: "ZSRoach", t: "More database functionality setup" }, { y: 26190, h: 65, when: "2026-09-24T16:45:56.000Z", who: "Astute3", t: "Merge branch 'Dashboard.1'" }, { y: 26255, h: 69, when: "2026-09-24T03:02:28.000Z", who: "ZSRoach", t: "Added routes for testing database connectivity" }, { y: 26324, h: 69, when: "2026-09-24T02:54:35.000Z", who: "ZSRoach", t: "Database basics finalized" }, { y: 26393, h: 68, when: "2026-09-24T02:20:42.000Z", who: "ZSRoach", t: "Initial work on database branch" }, { y: 26508, h: 89, when: "2026-09-21T17:46:31.000Z", who: "Astute3", t: "Changed home page according to meeting, working buttons are log in, log out, and the dark/" }, { y: 26597, h: 65, when: "2026-09-21T04:54:42.000Z", who: "Astute3", t: "update app.py to use the home page html on startup" }, { y: 26662, h: 89, when: "2026-09-21T04:52:58.000Z", who: "Astute3", t: "Home Page idea, has dark and light theme, with a page for signed in users and a page for n" }, { y: 26751, h: 69, when: "2026-09-21T04:24:52.000Z", who: "Astute3", t: "Merge pull request #2 from kava117/Dashboard.2" }, { y: 26820, h: 68, when: "2026-09-21T04:23:30.000Z", who: "Astute3", t: "Merge pull request #1 from kava117/main" }, { y: 26935, h: 69, when: "2026-09-17T17:41:27.000Z", who: "Astute3", t: "Update README.md" }, { y: 27004, h: 68, when: "2026-09-17T16:58:27.000Z", who: "ZSRoach", t: "Created base flask python script" }, { y: 27119, h: 64, when: "2026-09-16T13:36:47.000Z", who: "kava117", t: "Initial commit" }], heads: [{ y: 8, t: "Nov 23, 2026" }, { y: 119, t: "Nov 16, 2026" }, { y: 579, t: "Nov 13, 2026" }, { y: 1480, t: "Nov 11, 2026" }, { y: 2548, t: "Nov 11, 2026" }, { y: 4940, t: "Nov 11, 2026" }, { y: 7287, t: "Nov 9, 2026" }, { y: 7470, t: "Nov 9, 2026" }, { y: 8296, t: "Nov 6, 2026" }, { y: 8894, t: "Nov 5, 2026" }, { y: 9590, t: "Nov 4, 2026" }, { y: 9988, t: "Nov 4, 2026" }, { y: 10375, t: "Nov 2, 2026" }, { y: 12494, t: "Nov 2, 2026" }, { y: 13283, t: "Oct 29, 2026" }, { y: 13463, t: "Oct 28, 2026" }, { y: 14189, t: "Oct 26, 2026" }, { y: 15062, t: "Oct 26, 2026" }, { y: 17498, t: "Oct 26, 2026" }, { y: 17613, t: "Oct 24, 2026" }, { y: 19718, t: "Oct 21, 2026" }, { y: 19984, t: "Oct 21, 2026" }, { y: 20543, t: "Oct 19, 2026" }, { y: 20678, t: "Oct 18, 2026" }, { y: 21244, t: "Oct 17, 2026" }, { y: 21355, t: "Oct 15, 2026" }, { y: 22618, t: "Oct 15, 2026" }, { y: 23062, t: "Oct 14, 2026" }, { y: 23246, t: "Oct 13, 2026" }, { y: 23361, t: "Oct 8, 2026" }, { y: 23882, t: "Oct 5, 2026" }, { y: 24399, t: "Oct 4, 2026" }, { y: 24514, t: "Oct 2, 2026" }, { y: 25210, t: "Oct 1, 2026" }, { y: 25332, t: "Oct 1, 2026" }, { y: 25768, t: "Sep 30, 2026" }, { y: 25883, t: "Sep 28, 2026" }, { y: 26152, t: "Sep 24, 2026" }, { y: 26470, t: "Sep 21, 2026" }, { y: 26897, t: "Sep 17, 2026" }, { y: 27081, t: "Sep 16, 2026" }] }, prs: { "40": { w: 800, h: 67, t: "Polish", by: "actionproject-madhav", merged: "2026-11-16", at: "2026-11-16T14:44:20Z", opened: "2026-11-13" }, "39": { w: 800, h: 67, t: "Practice and Home cleanup: one quiet bar, one menu", by: "actionproject-madhav", merged: "2026-11-16", at: "2026-11-16T14:44:19Z", opened: "2026-11-11" }, "38": { w: 800, h: 67, t: "[Needs approval] Review page, keep 10 takes per piece", by: "actionproject-madhav", merged: "2026-11-16", at: "2026-11-16T14:38:10Z", opened: "2026-11-11" }, "37": { w: 800, h: 67, t: "Practice: less cluttered toolbar", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T16:12:16Z", opened: "2026-11-11" }, "36": { w: 800, h: 67, t: "Home: laptop layout and readable score cards", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T16:09:57Z", opened: "2026-11-11" }, "35": { w: 800, h: 67, t: "Practice: metronome locked to Listen player", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T16:01:47Z", opened: "2026-11-11" }, "34": { w: 800, h: 67, t: "Practice: metronome only while recording", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T15:57:57Z", opened: "2026-11-11" }, "33": { w: 800, h: 67, t: "UI cleanup: phone layout, sign-in page, Progress and Library fixes", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T15:46:34Z", opened: "2026-11-11" }, "32": { w: 800, h: 67, t: "Adding delete functionality for sheet music in the library", by: "kava117", merged: "2026-11-11", at: "2026-11-11T15:13:33Z", opened: "2026-11-11" }, "31": { w: 800, h: 67, t: "Separate account for each guest", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T15:27:57Z", opened: "2026-11-11" }, "30": { w: 800, h: 67, t: "Practice: Record is primary; cleaner takes playback", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T15:26:44Z", opened: "2026-11-11" }, "29": { w: 800, h: 67, t: "Practice: Count-in toggle to mute the pre-record ticks", by: "actionproject-madhav", merged: "2026-11-11", at: "2026-11-11T14:38:09Z", opened: "2026-11-11" }, "28": { w: 800, h: 67, t: "first round of user interview implementations", by: "kava117", merged: "2026-11-11", at: "2026-11-11T11:24:02Z", opened: "2026-11-11" }, "26": { w: 800, h: 67, t: "Continue as guest sign-in", by: "actionproject-madhav", merged: "2026-11-06", at: "2026-11-06T14:58:07Z", opened: "2026-11-06" }, "25": { w: 800, h: 67, t: "Interactive page tour from a ? in the top bar", by: "actionproject-madhav", merged: "2026-11-06", at: "2026-11-06T14:35:35Z", opened: "2026-11-02" }, "24": { w: 800, h: 67, t: "Setup user experience-level for onboarding/advice", by: "ZSRoach", merged: "2026-11-02", at: "2026-11-02T14:28:42Z", opened: "2026-11-02" }, "23": { w: 800, h: 67, t: "Tests and README: drop the deleted notes and the fixed .PDF bug", by: "actionproject-madhav", merged: "2026-11-02", at: "2026-11-02T02:57:33Z", opened: "2026-10-29" }, "22": { w: 800, h: 67, t: "Listen: simpler checking and plainer marks", by: "actionproject-madhav", merged: "2026-10-28", at: "2026-10-28T18:35:35Z", opened: "2026-10-28" }, "21": { w: 800, h: 67, t: "Practice: Listen marks each go, with amber/red bars for slips", by: "actionproject-madhav", merged: "2026-10-28", at: "2026-10-28T14:24:57Z", opened: "2026-10-28" }, "20": { w: 800, h: 67, t: "Photos: read them with homr on Azure, Claude as backup", by: "actionproject-madhav", merged: "2026-10-28", at: "2026-10-28T13:54:37Z", opened: "2026-10-28" }, "19": { w: 800, h: 67, t: "Practice coach, Listen, faster page switching, a flat pinned toolbar, and capped rep dots", by: "actionproject-madhav", merged: "2026-10-29", at: "2026-10-29T17:13:37Z", opened: "2026-10-26" }, "18": { w: 800, h: 67, t: "Practice coach, a flat pinned toolbar, and capped rep dots", by: "actionproject-madhav", merged: "", at: "", opened: "2026-10-26" }, "17": { w: 800, h: 67, t: "Practice passages: pick bars on the score, loop them, count clean reps", by: "actionproject-madhav", merged: "2026-10-26", at: "2026-10-26T13:50:47Z", opened: "2026-10-24" }, "16": { w: 800, h: 66, t: "Fix-first changes: secret key, upload guards, Gunicorn threads, auth bar, practice timer", by: "Astute3", merged: "2026-10-26", at: "2026-10-26T13:19:28Z", opened: "2026-10-22" }, "14": { w: 800, h: 67, t: "Free Render box: photos via Claude, sign-in that never breaks the app, account in the sidebar", by: "actionproject-madhav", merged: "2026-10-21", at: "2026-10-21T13:54:01Z", opened: "2026-10-15" }, "13": { w: 800, h: 67, t: "Merge google oauth log-in and flask session management", by: "ZSRoach", merged: "2026-10-15", at: "2026-10-15T17:14:53Z", opened: "2026-10-15" }, "12": { w: 800, h: 67, t: "Initial practice page sheet music rendering", by: "ZSRoach", merged: "2026-10-15", at: "2026-10-15T17:41:44Z", opened: "2026-10-15" }, "11": { w: 800, h: 67, t: "adding login/google pages and guest homepage", by: "kava117", merged: "2026-10-15", at: "2026-10-15T16:53:59Z", opened: "2026-10-15" }, "10": { w: 800, h: 67, t: "ml: API for the sheet-to-MIDI pipeline and recordings", by: "actionproject-madhav", merged: "2026-10-15", at: "2026-10-15T03:35:46Z", opened: "2026-10-13" }, "9": { w: 800, h: 67, t: "ml: sheet music and recording tools, plus an API for both", by: "actionproject-madhav", merged: "", at: "", opened: "2026-10-08" }, "7": { w: 800, h: 67, t: "Merge initial database work", by: "ZSRoach", merged: "2026-10-05", at: "2026-10-05T14:46:12Z", opened: "2026-10-05" }, "6": { w: 800, h: 67, t: "adding the skeletons for all the new pages!", by: "kava117", merged: "2026-10-05", at: "2026-10-05T15:50:09Z", opened: "2026-10-02" }, "4": { w: 800, h: 67, t: "Pipeline that takes you from wherever you are to a MIDI File", by: "Astute3", merged: "2026-10-15", at: "2026-10-15T03:14:49Z", opened: "2026-10-01" }, "3": { w: 800, h: 67, t: "Adding Jinja-based reusable templates for header/sidebar/footer", by: "kava117", merged: "2026-10-01", at: "2026-10-01T16:32:12Z", opened: "2026-10-01" }, "2": { w: 800, h: 67, t: "Merge pull request #1 from kava117/main", by: "Astute3", merged: "2026-09-21", at: "2026-09-21T04:24:53Z", opened: "2026-09-21" }, "1": { w: 800, h: 66, t: "Update README.md", by: "Astute3", merged: "2026-09-21", at: "2026-09-21T04:23:30Z", opened: "2026-09-21" } }, yaml: { w: 932, h: 533, head: [932, 50], lines: { "1": [82, 8, 20], "2": [82, 28, 20], "3": [82, 48, 20], "4": [82, 68, 20], "5": [82, 88, 20], "6": [82, 108, 20], "7": [82, 128, 20], "8": [82, 148, 20], "9": [82, 168, 20], "10": [82, 188, 20], "11": [82, 208, 20], "12": [82, 228, 20], "13": [82, 248, 20], "14": [82, 268, 20], "15": [82, 288, 20], "16": [82, 308, 20], "17": [82, 328, 20], "18": [82, 348, 20], "19": [82, 368, 20], "20": [82, 388, 20], "21": [82, 408, 20], "22": [82, 428, 20], "23": [82, 448, 20], "24": [82, 468, 20], "25": [82, 488, 20] } }, apppy: { w: 1010, h: 104 }, repo: { w: 904, h: 720 }, azure: { overview: [1568, 536], scale: [1566, 784], containers: [1568, 236], "replicas-chart": [1568, 651], "replicas-card": [1456, 831] }, crows: { f7fd8bb: { w: 820, h: 67, who: "mkhanal3145", when: "2026-11-13T14:57:50.000Z", t: "Home: back to Ava's layout (stat tiles, pieces beside the actions tile), keeping the sharp previews" }, "8b9b353": { w: 820, h: 69, who: "kava117", when: "2026-11-11T03:31:15.000Z", t: "Home: practice time and streak at the top" }, f3cf137: { w: 820, h: 69, who: "actionproject-madhav", when: "2026-10-28T13:53:01.000Z", t: "Photos: read them with homr on Azure, and with Claude when it can't" }, c4a7081: { w: 820, h: 67, who: "mkhanal3145", when: "2026-10-24T17:29:57.000Z", t: "Database: use Postgres when DATABASE_URL is set, SQLite otherwise" }, f7618ef: { w: 820, h: 67, who: "ZSRoach", when: "2026-10-15T17:41:44.000Z", t: "Merge pull request #12 from kava117/MusicRender" }, "3af8830": { w: 820, h: 63, who: "ZSRoach", when: "2026-10-15T17:38:43.000Z", t: "Merge branch 'main' into MusicRender" }, baab816: { w: 820, h: 67, who: "kava117", when: "2026-10-15T17:14:53.000Z", t: "Merge pull request #13 from kava117/loginsession" }, dfc413b: { w: 820, h: 63, who: "kava117", when: "2026-10-15T17:08:00.000Z", t: "Merge branch 'main' into loginsession" }, e565f7a: { w: 820, h: 63, who: "mkhanal3145", when: "2026-10-15T16:55:42.000Z", t: "Merge main into MusicRender: keep Ava's login styles and the score styles" }, a75baa1: { w: 820, h: 67, who: "ZSRoach", when: "2026-10-15T16:53:58.000Z", t: "Merge Ava's login pages" }, fd6a157: { w: 820, h: 63, who: "mkhanal3145", when: "2026-10-15T16:53:35.000Z", t: "Merge main into MusicRender: keep main's practice route, add the score styles" }, "2a8908a": { w: 820, h: 67, who: "ZSRoach", when: "2026-10-15T03:35:46.000Z", t: "Merge pull request #10 from kava117/ml" }, "6301cf5": { w: 820, h: 62, who: "Astute3", when: "2026-10-15T03:14:49.000Z", t: "Merge pull request #4 from kava117/pdf-to-midi" }, b04ec16: { w: 820, h: 87, who: "Astute3", when: "2026-09-21T17:46:31.000Z", t: "Changed home page according to meeting, working buttons are log in, log out, and the dark/light them" }, f2a5c39: { w: 820, h: 62, who: "kava117", when: "2026-09-16T13:36:47.000Z", t: "Initial commit" } }, sys: { azname: [1e3, 232], yaml: [580, 136] } };
+
+  // js/anim/real.js
+  var cache = {};
+  function pic(path) {
+    if (!cache[path]) {
+      const im = new Image();
+      im.decoding = "async";
+      let tries = 0;
+      im.onerror = () => {
+        if (tries++ < 3) setTimeout(() => {
+          im.src = "assets/real/" + path + (tries ? "?" + tries : "");
+        }, 250 * tries);
+      };
+      im.src = "assets/real/" + path;
+      cache[path] = im;
+    }
+    return cache[path];
+  }
+  var ok = (im) => ready(im);
+  var loaded = (paths) => Promise.all(paths.map((p) => new Promise((res) => {
+    const im = pic(p);
+    let n = 0;
+    const t = setInterval(() => {
+      if (ok(im) || n++ > 80) {
+        clearInterval(t);
+        res();
+      }
+    }, 100);
+  })));
+  function put(ctx, im, ...a) {
+    if (ok(im)) {
+      ctx.drawImage(im, ...a);
+      return true;
+    }
+    return false;
+  }
+  function windowBar(ctx, x, y, w, h, o = {}) {
+    const bar = o.bar == null ? 34 : o.bar, r = o.r == null ? 10 : o.r;
+    ctx.save();
+    ctx.fillStyle = STONE;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - bar + r);
+    ctx.arcTo(x, y - bar, x + r, y - bar, r);
+    ctx.lineTo(x + w - r, y - bar);
+    ctx.arcTo(x + w, y - bar, x + w, y - bar + r, r);
+    ctx.lineTo(x + w, y);
+    ctx.closePath();
+    ctx.fill();
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(x + bar * 0.55 + i * bar * 0.48, y - bar / 2, bar * 0.13, 0, 7);
+      ctx.strokeStyle = rgba(INK, 0.42);
+      ctx.lineWidth = Math.max(1, bar * 0.035);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = rgba(INK, 0.34);
+    ctx.lineWidth = o.lw || 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y - bar + r);
+    ctx.arcTo(x, y - bar, x + r, y - bar, r);
+    ctx.lineTo(x + w - r, y - bar);
+    ctx.arcTo(x + w, y - bar, x + w, y - bar + r, r);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+  var ARROW = new Path2D("M0 0 L0 20.5 L5.4 15.6 L9.3 24.4 L12.6 23 L8.8 14.3 L16 14.3 Z");
+  function pointer(ctx, x, y, a = 1, down = 0, k = 1.7) {
+    if (a <= 3e-3) return;
+    ctx.save();
+    ctx.globalAlpha *= a;
+    ctx.translate(x, y);
+    if (down > 3e-3) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 10 + 26 * down, 0, 7);
+      ctx.strokeStyle = `rgba(10,10,11,${0.5 * (1 - down)})`;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.scale(k * (1 - 0.1 * Math.sin(Math.PI * Math.min(1, down * 2))), k * (1 - 0.1 * Math.sin(Math.PI * Math.min(1, down * 2))));
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke(ARROW);
+    ctx.fillStyle = "#0a0a0b";
+    ctx.fill(ARROW);
+    ctx.restore();
+  }
+
+  // js/anim/alive.js
+  var A = real_default.app;
+  var VW = A.vw;
+  var VH = A.vh;
+  var BASE = 1.1;
+  var BAR = 36;
+  var C = { x: W / 2, y: 132 + VH * BASE / 2 };
+  var SHOTS = {
+    // the camera: zoom, and the page point at the middle of the stage
+    wide: { z: 1, cx: VW / 2, cy: VH / 2 },
+    listen: { z: 1.2, cx: 664, cy: 398 },
+    passage: { z: 1.42, cx: 666, cy: 464 },
+    coach: { z: 1.38, cx: 648, cy: 420 }
+  };
+  var BPM2 = 100;
+  var SPQ = 60 / BPM2;
+  var NAME = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"];
+  var mid = (r) => ({ x: r[0] + r[2] / 2, y: r[1] + r[3] / 2 });
+  var barsOf = (g, a, b) => g.notes.filter((n) => n[0] >= a && n[0] <= b).map((n) => ({ bar: n[0], midi: n[1], q: n[2] * 4, x: n[3], y: n[4], top: g.staff[n[0] - 1][0] }));
+  var N14 = barsOf(A.p0, 1, 4);
+  var N58 = barsOf(A.p1, 5, 8);
+  var SLIP = N58.findIndex((n) => n.bar === 6) + 2;
+  var HEARD = N58.map((n, i) => ({ ...n, midi: n.midi + (i === SLIP ? 2 : 0) }));
+  var FILES = ["app/p0.png", "app/p1.png", "app/coach.png", ...Object.values(A.patches).flat().map((p) => "app/" + p.f)];
+  var P2 = ["p2-1", "p2-2", "p2-3"];
+  var COACH_BG = "#faf3e1";
+  var ANS = [166, 380];
+  function alive(host, opts, env) {
+    const { ctx, resize } = makeCanvas(host, env.scale);
+    let paper = null, have = false, cur = 0, entered = false;
+    const S = {
+      in: 0,
+      P: { ...PAGE0 },
+      win: 0,
+      dock: 0,
+      conv: 0,
+      cam: { ...SHOTS.wide },
+      p1: 0,
+      k: [0, 0, 0],
+      rd: 0,
+      vd: 0,
+      // which captured state shows
+      ptr: { x: 1180, y: 900, a: 0, down: 0 },
+      press: 0,
+      pr: [0, 0, 0, 0],
+      curA: 0,
+      curX: 0,
+      curY: 0,
+      sel: 0,
+      loop: -1,
+      pill: 0,
+      heard: 0,
+      ring: 0,
+      coach: 0,
+      think: 0,
+      ans: 0,
+      lo: null
+    };
+    const tw = new Tweens();
+    let T = 0, timers = [], stopSound = () => {
+    }, hear = null;
+    const later = (ms, fn) => timers.push({ at: T + ms / 1e3, fn });
+    Promise.all([paperTex(), loaded(FILES)]).then(([tex]) => {
+      paper = tex;
+      have = true;
+      if (entered) begin(cur);
+    });
+    const k = () => BASE * S.cam.z;
+    const toStage = (x, y) => ({ x: C.x + (x - S.cam.cx) * k(), y: C.y + (y - S.cam.cy) * k() });
+    const shotTo = (name, dur = 1.1) => tw.to(S.cam, SHOTS[name], dur, ease.cubicInOut);
+    const CARD = A.p0.score;
+    function docked() {
+      const w = CARD[2] * BASE, x = C.x - VW / 2 * BASE + CARD[0] * BASE, y = 132 + CARD[1] * BASE, h = paper.h * (w / paper.w);
+      return { tilt: 0, rot: 0, curl: 0, scale: w / SHOT.w, cx: x + w / 2, cy: y + h / 2, a: 1, x, y, w, h };
+    }
+    function patch(name, a) {
+      if (a <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= a;
+      A.patches[name].forEach((p) => {
+        const im = pic("app/" + p.f);
+        if (ok(im)) ctx.drawImage(im, p.r[0], p.r[1], p.r[2], p.r[3]);
+      });
+      ctx.restore();
+    }
+    function app() {
+      if (S.win <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= S.win;
+      ctx.translate(C.x, C.y + (1 - S.win) * 26);
+      ctx.scale(k(), k());
+      ctx.translate(-S.cam.cx, -S.cam.cy);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, VW, VH);
+      ctx.clip();
+      put(ctx, pic("app/p0.png"), 0, 0, VW, VH);
+      if (S.p1 > 3e-3) {
+        ctx.save();
+        ctx.globalAlpha *= S.p1;
+        put(ctx, pic("app/p1.png"), 0, 0, VW, VH);
+        ctx.restore();
+      }
+      P2.forEach((n, i) => patch(n, S.k[i]));
+      patch("p3-ready", S.rd);
+      patch("p3", S.vd);
+      selection();
+      cursor();
+      heardDots();
+      if (S.press > 3e-3) {
+        const r = S.pr;
+        ctx.fillStyle = `rgba(20,40,26,${0.2 * S.press})`;
+        rrect(ctx, r[0], r[1], r[2], r[3], 8);
+        ctx.fill();
+      }
+      coach();
+      ctx.restore();
+      windowBar(ctx, 0, 0, VW, VH, { bar: BAR / BASE, r: 9, lw: 1.5 / k() });
+      ctx.restore();
+      const a = toStage(0, 0);
+      zone(ctx, a.x, a.y, VW * k(), VH * k(), "app");
+    }
+    function cursor() {
+      if (S.curA <= 3e-3) return;
+      const g = ctx.createLinearGradient(S.curX - 19.5, 0, S.curX + 19.5, 0);
+      g.addColorStop(0, "rgba(51,224,47,0.12)");
+      g.addColorStop(0.5, "rgba(51,224,47,0.62)");
+      g.addColorStop(1, "rgba(51,224,47,0.12)");
+      ctx.save();
+      ctx.globalAlpha *= S.curA;
+      ctx.fillStyle = g;
+      ctx.fillRect(S.curX - 19.5, S.curY, 39, 52);
+      ctx.restore();
+    }
+    function selection() {
+      if (S.sel <= 3e-3 || S.p1 > 0.98) return;
+      const b5 = A.p1.bars[4], b8 = A.p1.bars[7], top = A.p1.staff[4][0], x0 = b5[0], x1 = lerp(b5[0] + 46, b8[0] + b8[2], ease.cubicInOut(clamp(S.sel, 0, 1)));
+      ctx.save();
+      ctx.globalAlpha *= 1 - S.p1;
+      rrect(ctx, x0, top - 21, x1 - x0, 92.5, 6);
+      ctx.fillStyle = "rgba(47,93,62,0.14)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(47,93,62,0.55)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    function heardDots() {
+      if (S.pill <= 3e-3 || S.heard <= 0) return;
+      ctx.save();
+      ctx.globalAlpha *= S.pill;
+      HEARD.forEach((n, i) => {
+        if (i >= S.heard) return;
+        const y = n.y - (i === SLIP ? 6.5 : 0);
+        ctx.beginPath();
+        ctx.arc(n.x, y, 5, 0, 7);
+        ctx.fillStyle = ACCENT;
+        ctx.fill();
+        ctx.strokeStyle = "#0a0a0b";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        if (i === SLIP && S.ring > 3e-3) {
+          ctx.beginPath();
+          ctx.arc(n.x, y, 9 + 9 * (1 - S.ring), 0, 7);
+          ctx.strokeStyle = `rgba(10,10,11,${S.ring})`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      });
+      ctx.restore();
+    }
+    function coach() {
+      if (S.coach <= 3e-3) return;
+      const r = A.coach, x = r[0] + (1 - ease.expoOut(S.coach)) * (r[2] + 20);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r[0] - 20, r[1], r[2] + 20, r[3]);
+      ctx.clip();
+      ctx.fillStyle = "rgba(20,20,16,0.10)";
+      ctx.fillRect(x - 14, r[1], 14, r[3]);
+      put(ctx, pic("app/coach.png"), x, r[1], r[2], r[3]);
+      if (S.ans < 0.999) {
+        const y = lerp(ANS[0], ANS[1], S.ans);
+        ctx.fillStyle = COACH_BG;
+        ctx.fillRect(x + 6, y, r[2] - 6, ANS[1] - y);
+        if (S.think > 3e-3 && S.ans <= 3e-3) for (let i = 0; i < 3; i++) {
+          const f = 0.35 + 0.65 * Math.max(0, Math.sin(T * 5.2 - i * 0.9));
+          ctx.beginPath();
+          ctx.arc(x + 30 + i * 16, ANS[0] + 20, 4.2, 0, 7);
+          ctx.fillStyle = `rgba(47,93,62,${f * S.think})`;
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    function pill() {
+      if (S.pill <= 3e-3) return;
+      const w = 1010, h = 70, x = (W - w) / 2, y = 30 + (1 - S.pill) * -18;
+      ctx.save();
+      ctx.globalAlpha *= S.pill;
+      rrect(ctx, x, y, w, h, h / 2);
+      ctx.fillStyle = "rgba(10,10,11,0.94)";
+      ctx.fill();
+      ctx.strokeStyle = rgba(INK, 0.28);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      icon(ctx, "microphone", x + 44, y + h / 2, 38, ACCENT);
+      ctx.font = '500 29px "JetBrains Mono"';
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "center";
+      let px = x + 108;
+      HEARD.forEach((n, i) => {
+        if (i && n.bar !== HEARD[i - 1].bar) {
+          ctx.fillStyle = rgba(INK, 0.22);
+          ctx.fillRect(px - 2, y + 22, 1.5, h - 44);
+          px += 20;
+        }
+        if (i < S.heard) {
+          ctx.fillStyle = ACCENT;
+          ctx.fillText(NAME[n.midi % 12], px + 21, y + h / 2 + 1);
+          if (i === SLIP && S.ring > 3e-3) {
+            ctx.fillStyle = rgba(ACCENT, S.ring);
+            ctx.fillRect(px + 3, y + h - 15, 36, 3);
+          }
+        }
+        px += 54;
+      });
+      ctx.restore();
+    }
+    function draw(dt) {
+      tw.update(dt);
+      T += dt;
+      if (timers.length) {
+        const due = timers.filter((q) => q.at <= T);
+        timers = timers.filter((q) => q.at > T);
+        due.forEach((q) => q.fn());
+      }
+      if (hear) {
+        const t = T - hear.t0;
+        let acc = 0, i = 0;
+        for (; i < hear.list.length; i++) {
+          if (t < acc + hear.list[i].q * SPQ) break;
+          acc += hear.list[i].q * SPQ;
+        }
+        if (hear.cursor) {
+          const n = hear.list[Math.min(i, hear.list.length - 1)];
+          S.curX += (n.x - S.curX) * (1 - Math.exp(-26 * dt));
+          S.curY = n.top;
+        }
+        if (hear.heard) S.heard = Math.min(hear.list.length, t < 0 ? 0 : i + 1);
+        if (i >= hear.list.length && t > acc + 0.35) {
+          const done = hear.done;
+          hear = null;
+          done && done();
+        }
+      }
+      ctx.fillStyle = PAPER;
+      ctx.fillRect(0, 0, W, H);
+      if (!have) return;
+      app();
+      if (paper && S.P.a > 3e-3 && S.conv < 1) {
+        const B2 = bend(paper, S.P), d = docked(), yw = lerp(d.y, 1012, S.conv);
+        ctx.save();
+        ctx.globalAlpha *= S.in;
+        if (S.dock > 0.6) {
+          const f = sm(0.6, 1, S.dock);
+          ctx.beginPath();
+          ctx.rect(0, S.conv > 0 ? yw : 0, W, lerp(H + 200, 1012, f) - (S.conv > 0 ? yw : 0));
+          ctx.clip();
+        }
+        drawPage(ctx, paper, B2, S.P);
+        ctx.restore();
+        if (S.conv > 0) {
+          ctx.save();
+          ctx.fillStyle = "rgba(10,10,11,0.72)";
+          ctx.fillRect(d.x, yw - 5, d.w, 10);
+          ctx.fillStyle = ACCENT;
+          ctx.fillRect(d.x, yw - 2, d.w, 4);
+          const gl = ctx.createLinearGradient(0, yw - 70, 0, yw);
+          gl.addColorStop(0, rgba(ACCENT, 0));
+          gl.addColorStop(1, rgba(ACCENT, 0.22));
+          ctx.fillStyle = gl;
+          ctx.fillRect(d.x, yw - 70, d.w, 66);
+          ctx.restore();
+        }
+      }
+      kicker(ctx, "The same page", S.in * (1 - S.win));
+      pill();
+      if (S.ptr.a > 3e-3) {
+        const p = toStage(S.ptr.x, S.ptr.y);
+        pointer(ctx, p.x, p.y, S.ptr.a * S.win, S.ptr.down);
+      }
+    }
+    const loop = new Loop(draw);
+    const move = (to, dur = 0.75) => {
+      tw.to(S.ptr, { a: 1 }, 0.25, ease.linear);
+      tw.to(S.ptr, { x: to.x, y: to.y }, dur, ease.cubicInOut);
+    };
+    function click(rect) {
+      sfx.click();
+      S.ptr.down = 0;
+      tw.to(S.ptr, { down: 1 }, 0.4, ease.linear, () => {
+        S.ptr.down = 0;
+      });
+      if (rect) {
+        S.pr = rect;
+        S.press = 1;
+        tw.to(S, { press: 0 }, 0.4, ease.linear);
+      }
+    }
+    function listen(list, o = {}) {
+      stopSound();
+      hear = { t0: T + 0.05, list, ...o };
+      if (o.cursor) {
+        S.curX = list[0].x;
+        S.curY = list[0].top;
+        tw.to(S, { curA: 1 }, 0.2, ease.linear);
+      }
+      stopSound = play(list, BPM2);
+    }
+    function set(n) {
+      tw.clear();
+      timers = [];
+      stopSound();
+      hear = null;
+      const d = paper ? docked() : null;
+      Object.assign(S, { lo: null, in: 1, win: 1, dock: 1, conv: 1, p1: n >= 2 ? 1 : 0, rd: 0, vd: n >= 3 ? 1 : 0, press: 0, curA: 0, sel: 0, loop: -1, pill: 0, heard: 0, ring: 0, coach: n >= 4 ? 1 : 0, think: 0, ans: n >= 4 ? 1 : 0 });
+      S.k = [0, 0, n >= 2 ? 1 : 0];
+      S.P = { ...d || PAGE0, a: 0 };
+      S.ptr = { x: 1180, y: 900, a: 0, down: 0 };
+      S.cam = { ...SHOTS[n >= 4 ? "coach" : n >= 2 ? "passage" : n >= 1 ? "listen" : "wide"] };
+    }
+    function arrive() {
+      if (!paper) return;
+      Object.assign(S, { in: 0, win: 0, dock: 0, conv: 0, P: { ...PAGE0 } });
+      tw.to(S, { in: 1 }, 0.7, ease.linear);
+      later(1100, () => {
+        const d = docked();
+        tw.to(S.P, { tilt: 0, rot: 0, curl: 0, scale: d.scale, cx: d.cx, cy: d.cy }, 1.3, ease.cubicInOut);
+        tw.to(S, { dock: 1 }, 1.3, ease.cubicInOut);
+        later(250, () => tw.to(S, { win: 1 }, 0.9, ease.cubicInOut));
+        sfx.sweep(1.1, 0.5);
+      });
+      later(2650, () => {
+        S.conv = 1e-4;
+        tw.to(S, { conv: 1 }, 1.7, ease.cubicInOut);
+        sfx.sweep(1.7, 0.9);
+      });
+      later(4400, () => {
+        S.P.a = 0;
+        sfx.note(81, 0.5, 0.7);
+      });
+    }
+    function forward(n) {
+      if (n === 1) {
+        shotTo("listen");
+        const r = A.p0.els.play;
+        later(350, () => move(mid(r), 0.8));
+        later(1250, () => click(r));
+        later(1500, () => listen(N14, { cursor: true, done: () => tw.to(S, { curA: 0 }, 0.6, ease.linear) }));
+        later(2600, () => tw.to(S.ptr, { a: 0 }, 0.5, ease.linear));
+      }
+      if (n === 2) {
+        stopSound();
+        hear = null;
+        S.curA = 0;
+        shotTo("passage");
+        const add = A.p0.els["new-passage"], b5 = A.p1.bars[4], b8 = A.p1.bars[7], y = A.p1.staff[4][0] + 26;
+        later(250, () => move(mid(add), 0.7));
+        later(1e3, () => click(add));
+        later(1250, () => move({ x: b5[0] + 40, y }, 0.6));
+        later(1900, () => {
+          S.ptr.down = 1e-3;
+          S.sel = 1e-3;
+          tw.to(S, { sel: 1 }, 1, ease.linear);
+          tw.to(S.ptr, { x: b8[0] + b8[2] - 24 }, 1, ease.cubicInOut);
+          sfx.tick(0.8);
+        });
+        later(3e3, () => {
+          sfx.tick(0.8);
+          tw.to(S, { p1: 1 }, 0.3, ease.linear);
+        });
+        const yes1 = A.p1.els["rep-yes"], yes = A.p2.els["rep-yes"];
+        later(3300, () => move(mid(yes1), 0.6));
+        [0, 1, 2].forEach((i) => {
+          const t0 = 3500 + i * 1750;
+          later(t0, () => {
+            S.loop = i;
+            S.curX = N58[0].x;
+            S.curY = N58[0].top;
+            S.curA = 1;
+            const o = { v: 0 };
+            tw.to(o, { v: 1 }, 1.2, ease.linear);
+            hear = null;
+            S.lo = o;
+          });
+          later(t0 + 1250, () => {
+            S.curA = 0;
+            S.lo = null;
+            click(i ? yes : yes1);
+            tw.to(S.k, { [i]: 1 }, 0.16, ease.linear);
+            sfx.note([74, 76, 81][i], 0.7, 0.5);
+            if (!i) tw.to(S.ptr, { y: mid(yes).y }, 0.3, ease.cubicInOut);
+          });
+        });
+        later(3500 + 3 * 1750 + 400, () => tw.to(S.ptr, { a: 0 }, 0.5, ease.linear));
+      }
+      if (n === 3) {
+        const r = A.p2.els.listen;
+        S.ptr.x = 560;
+        S.ptr.y = 330;
+        move(mid(r), 0.7);
+        later(800, () => {
+          click(r);
+          tw.to(S, { rd: 1 }, 0.2, ease.linear);
+        });
+        later(1300, () => {
+          tw.to(S, { pill: 1 }, 0.5);
+          tw.to(S.ptr, { a: 0 }, 0.4, ease.linear);
+        });
+        later(1900, () => listen(HEARD, { heard: true, done: () => {
+          later(700, () => {
+            tw.to(S, { vd: 1 }, 0.3, ease.linear);
+            tw.to(S, { ring: 1 }, 0.6);
+            sfx.no();
+          });
+          later(3e3, () => tw.to(S, { pill: 0 }, 0.6, ease.linear));
+        } }));
+        later(1900 + HEARD.slice(0, SLIP).reduce((a, m) => a + m.q, 0) * SPQ * 1e3 + 120, () => {
+          S.ring = 1e-4;
+          tw.to(S, { ring: 0.55 }, 0.4);
+        });
+      }
+      if (n === 4) {
+        stopSound();
+        hear = null;
+        tw.to(S, { pill: 0 }, 0.3, ease.linear);
+        shotTo("coach");
+        const r = A.p3.els["coach-toggle"];
+        S.ptr.x = 700;
+        S.ptr.y = 300;
+        later(200, () => move(mid(r), 0.7));
+        later(1e3, () => {
+          click(r);
+          tw.to(S, { coach: 1 }, 0.7, ease.linear);
+          sfx.sweep(0.35, 0.5);
+        });
+        later(1700, () => {
+          tw.to(S, { think: 1 }, 0.3, ease.linear);
+          tw.to(S.ptr, { a: 0 }, 0.5, ease.linear);
+        });
+        later(3e3, () => tw.to(S, { ans: 1 }, 1.5, ease.cubicInOut));
+      }
+    }
+    const drawLoop = () => {
+      if (S.lo) {
+        const tot = N58.reduce((a, m) => a + m.q, 0), at2 = S.lo.v * tot;
+        let acc = 0, i = 0;
+        for (; i < N58.length - 1; i++) {
+          if (at2 < acc + N58[i].q) break;
+          acc += N58[i].q;
+        }
+        S.curX += (N58[i].x - S.curX) * 0.5;
+        S.curY = N58[i].top;
+      }
+    };
+    const drawAll = (dt) => {
+      drawLoop();
+      draw(dt);
+    };
+    loop.fn = drawAll;
+    function begin(step) {
+      set(step);
+      if (step === 0) arrive();
+    }
+    return {
+      enter(step) {
+        resize();
+        cur = step;
+        entered = true;
+        play([], BPM2);
+        if (have) begin(step);
+        loop.start();
+      },
+      step(n, dir) {
+        cur = n;
+        if (!have) return;
+        if (dir < 0) return set(n);
+        forward(n);
+      },
+      leave() {
+        timers = [];
+        stopSound();
+        hear = null;
+        entered = false;
+        loop.stop();
+      },
+      replay() {
+        if (!have) return;
+        if (cur === 1) {
+          set(1);
+          listen(N14, { cursor: true, done: () => tw.to(S, { curA: 0 }, 0.6, ease.linear) });
+        } else if (cur === 3) {
+          set(2);
+          forward(3);
+        } else {
+          set(cur);
+          if (cur === 0) arrive();
+        }
+      },
+      mute() {
+        stopSound();
+        hear = null;
       }
     };
   }
 
   // js/anim/demo.js
+  var PAGES = ["app/welcome.png", "app/home.png", "app/library.png", "app/p0.png", "app/progress.png", "app/review.png"];
+  var WIN2 = { x: 900, y: 290, w: 880, h: 550 };
+  var HOLD = 3.4;
+  var FADE = 0.7;
   function demo(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
     const qr = new Image();
     qr.src = "assets/qr-site.svg";
+    const ims = PAGES.map(pic);
     const video = document.createElement("video");
     video.preload = "auto";
     video.playsInline = true;
@@ -1703,11 +2122,13 @@
     video.src = opts.src || "assets/video/demo-backup.mp4";
     const S = { in: 0, back: 0 };
     const tw = new Tweens();
+    let T = 0;
     function draw(dt) {
       tw.update(dt);
+      T += dt;
       ctx.fillStyle = PAPER;
       ctx.fillRect(0, 0, W, H);
-      kicker(ctx, "The real thing", S.in);
+      kicker(ctx, "On the live site", S.in);
       ctx.save();
       ctx.globalAlpha *= S.in * (1 - S.back);
       ctx.font = `500 148px ${DISPLAY}`;
@@ -1715,15 +2136,26 @@
       ctx.fillStyle = INK;
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
-      ft(ctx, "Live demo", 140, 500);
+      ft(ctx, "Live demo", 140, 470);
       ctx.letterSpacing = "0px";
-      ctx.font = '400 38px "JetBrains Mono"';
+      ctx.font = '400 30px "JetBrains Mono"';
       ctx.fillStyle = MUTED;
-      ft(ctx, "the-nice-plates-gmgx.onrender.com", 144, 600);
+      ft(ctx, "the-nice-plates-gmgx.onrender.com", 144, 548);
       if (qr.complete && qr.naturalWidth) {
-        ctx.drawImage(qr, 1500, 680, 280, 280);
-        zone(ctx, 1500, 680, 280, 280, "qr");
+        ctx.drawImage(qr, 140, 640, 240, 240);
+        zone(ctx, 140, 640, 240, 240, "qr");
       }
+      const t = Math.max(0, T - 0.6), i = Math.floor(t / HOLD) % ims.length, f = Math.max(0, t % HOLD - (HOLD - FADE)) / FADE, x = WIN2.x + (1 - ease.expoOut(S.in)) * 50;
+      if (ok(ims[i])) ctx.drawImage(ims[i], x, WIN2.y, WIN2.w, WIN2.h);
+      const nx = ims[(i + 1) % ims.length];
+      if (f > 0 && ok(nx)) {
+        ctx.save();
+        ctx.globalAlpha *= f;
+        ctx.drawImage(nx, x, WIN2.y, WIN2.w, WIN2.h);
+        ctx.restore();
+      }
+      windowBar(ctx, x, WIN2.y, WIN2.w, WIN2.h, { bar: 34 });
+      zone(ctx, WIN2.x, WIN2.y - 34, WIN2.w, WIN2.h + 34, "site");
       ctx.restore();
       if (S.back > 3e-3) {
         ctx.save();
@@ -1753,6 +2185,7 @@
         tw.clear();
         S.in = 0;
         S.back = 0;
+        T = 0;
         tw.to(S, { in: 1 }, 0.9, ease.linear);
         loop.start();
       },
@@ -1781,206 +2214,285 @@
     };
   }
 
-  // js/anim/stack.js
-  var MARG = 22;
-  var SS = 1300 / (900 + MARG * 2);
-  var ux = (u) => 480 + (u - 50 + MARG) * SS;
-  var UP = 46;
-  var UH = 124;
-  var SH = UH * SS;
-  var YA = 190;
-  var YB = 560;
-  var YC = 740;
-  var STACK = [
-    { y: YA + 62, name: "Flask", where: "Render, free tier" },
-    { y: 410, name: "homr", where: "Azure, asleep until needed" },
-    { y: 488, name: "Claude", where: "when homr can't read a page" },
-    { y: YB + 22, name: "Postgres", where: "Neon" },
-    { y: YC + 62, name: "Your browser", where: "draws, plays, listens" }
-  ];
-  var fmt = (q) => q === 0.5 ? "1/2" : q === 1.5 ? "1 1/2" : String(q);
-  function stack(host, opts, env) {
+  // js/anim/system.js
+  var A2 = real_default.app;
+  var B = { x: 140, y: 330, w: 600, h: 375 };
+  var F = { x: 890, y: 477, w: 340, h: 80 };
+  var RX2 = 1400;
+  var RW2 = 380;
+  var HM = { x: RX2, y: 250, w: RW2, h: 88 };
+  var CL = { x: RX2, y: 520, w: RW2, h: 60 };
+  var PG = { x: RX2, y: 760, w: RW2, h: 128 };
+  var TABLES = [["Users", "Pieces"], ["Sections", "Section_Reps"], ["Sessions", "Recordings"]];
+  var mid2 = (n) => ({ l: { x: n.x, y: n.y + n.h / 2 }, r: { x: n.x + n.w, y: n.y + n.h / 2 } });
+  var WIRE = {
+    // cubic curves, drawn left to right
+    bf: [mid2(B).r, { x: 800, y: mid2(B).r.y }, { x: 830, y: mid2(F).l.y }, mid2(F).l],
+    fh: [mid2(F).r, { x: 1330, y: mid2(F).r.y }, { x: 1300, y: mid2(HM).l.y }, mid2(HM).l],
+    fc: [mid2(F).r, { x: 1300, y: mid2(F).r.y }, { x: 1330, y: mid2(CL).l.y }, mid2(CL).l],
+    fp: [mid2(F).r, { x: 1330, y: mid2(F).r.y }, { x: 1300, y: mid2(PG).l.y }, mid2(PG).l]
+  };
+  var at = (w, t) => {
+    const [a, b, c, d] = WIRE[w], u = 1 - t;
+    return { x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x, y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y };
+  };
+  var TUNE = [66, 66, 67, 69, 69, 67, 66, 64, 62, 62, 64, 66, 66, 64, 64];
+  var FILES2 = ["app/library.png", "app/p0.png", "app/p1.png", "app/coach.png", "azure/name.png", "gh/yaml-service.png", ...A2.patches.p3.map((p) => "app/" + p.f)];
+  function system(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
-    let photo2 = null, live = null, paper = null, boxes = [], notes = [];
-    const S = { in: 0, strip: 0, up: 0, name: [0, 0, 0, 0, 0], scan: -1, read: 0, again: -1, kept: 0, drawn: 0, play: -1, heard: 0 };
+    const sheet = photo("sheet-ode-to-joy.jpg", "assets/img/");
+    let have = false, shots = null, cur = 0, entered = false, hop = 0;
+    const S = {
+      in: 0,
+      node: [0, 0, 0, 0, 0],
+      wire: 0,
+      scr: 0,
+      // which screen the browser shows: 0 library, 1 the score, 2 the passage, 3 the coach
+      awake: 0,
+      scan: 0,
+      read: 0,
+      saved: 0,
+      reps: 0,
+      fall: 0,
+      mic: 0,
+      hot: { bf: 0, fh: 0, fc: 0, fp: 0 },
+      lit: { f: 0, h: 0, c: 0, p: 0, b: 0 },
+      pk: { a: 0, w: "bf", t: 0, kind: "photo" },
+      cap: { a: 0, s: "", w: "bf" }
+    };
     const tw = new Tweens();
     let T = 0, timers = [];
     const later = (ms, fn) => timers.push({ at: T + ms / 1e3, fn });
-    Promise.all([score("photo"), score("live"), paperTex()]).then(([p, l, tex]) => {
-      photo2 = p;
-      live = l;
-      paper = tex;
-      if (!p || !l) return;
-      const y0 = p.sys[0].top - UP;
-      boxes = glyphs(p, 0, 10).map((g) => ({ x: ux(g.x), y: YA + (g.y - y0) * SS, w: g.w * SS, h: g.h * SS }));
-      notes = l.bars.slice(0, 4).flatMap((b) => b.notes.map((n) => ({ x: ux(n.x), y: (n.y - l.sys[0].top + UP) * SS, name: pitchName(n.midi), q: n.q, bar: b.i })));
+    loaded(FILES2).then(() => {
+      const mk = (coach) => {
+        const c = document.createElement("canvas");
+        c.width = A2.vw;
+        c.height = A2.vh;
+        const g = c.getContext("2d");
+        put(g, pic("app/p1.png"), 0, 0, A2.vw, A2.vh);
+        A2.patches.p3.forEach((p) => put(g, pic("app/" + p.f), p.r[0], p.r[1], p.r[2], p.r[3]));
+        if (coach) put(g, pic("app/coach.png"), A2.coach[0], A2.coach[1], A2.coach[2], A2.coach[3]);
+        return c;
+      };
+      shots = [pic("app/library.png"), pic("app/p0.png"), mk(false), mk(true)];
+      have = true;
+      if (entered) begin(cur);
     });
-    const X02 = 480, X12 = 1780, headX = (p) => lerp(X02 - 12, X12 + 12, p);
-    function names() {
-      STACK.forEach((s, i) => {
-        const a = S.name[i];
-        if (a <= 3e-3) return;
+    function name(n, title, sub, a, x = n.x, y = n.y + n.h + 46) {
+      ctx.save();
+      ctx.globalAlpha *= a;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.font = `500 40px ${DISPLAY}`;
+      ctx.letterSpacing = "-0.01em";
+      ctx.fillStyle = INK;
+      ft(ctx, title, x, y);
+      ctx.letterSpacing = "0px";
+      ctx.font = "400 24px Geist";
+      ctx.fillStyle = MUTED;
+      ft(ctx, sub, x, y + 36);
+      ctx.restore();
+    }
+    function frame2(n, lit, a) {
+      ctx.save();
+      ctx.globalAlpha *= a;
+      rrect(ctx, n.x + 0.5, n.y + 0.5, n.w - 1, n.h - 1, 8);
+      ctx.strokeStyle = rgba(INK, 0.28 + 0.62 * lit);
+      ctx.lineWidth = 1 + lit;
+      ctx.stroke();
+      ctx.restore();
+    }
+    function browser2() {
+      const a = S.node[0];
+      if (a <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= a;
+      ctx.translate(0, (1 - a) * 14);
+      const i = Math.min(shots.length - 1, Math.floor(S.scr)), f = S.scr - i;
+      const good = (im) => im && (im.getContext || ok(im));
+      if (good(shots[i])) ctx.drawImage(shots[i], B.x, B.y, B.w, B.h);
+      if (f > 3e-3 && good(shots[i + 1])) {
         ctx.save();
-        ctx.globalAlpha *= a;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.font = "500 34px Geist";
-        ctx.fillStyle = INK;
-        ft(ctx, s.name, 140, s.y + (1 - a) * 8);
-        ctx.font = '400 21px "JetBrains Mono"';
-        ctx.fillStyle = MUTED;
-        ft(ctx, s.where, 140, s.y + 37 + (1 - a) * 8);
+        ctx.globalAlpha *= f;
+        ctx.drawImage(shots[i + 1], B.x, B.y, B.w, B.h);
+        ctx.restore();
+      }
+      windowBar(ctx, B.x, B.y, B.w, B.h, { bar: 28, r: 8 });
+      zone(ctx, B.x, B.y - 28, B.w, B.h + 28, "browser");
+      if (S.mic > 3e-3) {
+        ctx.save();
+        ctx.globalAlpha *= S.mic;
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        for (let k = 0; k < 3; k++) {
+          const ph = (T * 0.9 + k / 3) % 1;
+          ctx.globalAlpha = S.mic * a * (1 - ph) * 0.95;
+          ctx.beginPath();
+          ctx.arc(B.x - 96 + ph * 70, B.y + B.h / 2, 26 + ph * 64, -0.62, 0.62);
+          ctx.stroke();
+        }
+        ctx.restore();
+        icon(ctx, "microphone", B.x - 96, B.y + B.h / 2, 46, ACCENT, S.mic);
+      }
+      ctx.restore();
+      name(B, "Your browser", "draws the score, plays it, listens", a);
+    }
+    function flask() {
+      const a = S.node[1];
+      if (a <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= a;
+      put(ctx, pic("gh/yaml-service.png"), F.x, F.y, F.w, F.h);
+      ctx.restore();
+      zone(ctx, F.x, F.y, F.w, F.h, "flask");
+      frame2(F, S.lit.f, a);
+      name(F, "Flask", "Render, free tier, 512 MB", a);
+    }
+    function homr() {
+      const a = S.node[2];
+      if (a <= 3e-3) return;
+      const up = S.awake;
+      ctx.save();
+      ctx.globalAlpha *= a * lerp(0.42, 1, up);
+      put(ctx, pic("azure/name.png"), HM.x, HM.y, HM.w, HM.h);
+      ctx.restore();
+      zone(ctx, HM.x, HM.y, HM.w, HM.h, "homr");
+      frame2(HM, S.lit.h, a);
+      if (S.read > 3e-3 && ready(sheet)) {
+        const w = 122, h = HM.h, x = HM.x + HM.w - w;
+        ctx.save();
+        ctx.globalAlpha *= S.read * a;
+        ctx.drawImage(sheet, x, HM.y, w, h);
+        if (S.scan > 0 && S.scan < 1) {
+          const sx = x + w * S.scan;
+          ctx.fillStyle = "rgba(10,10,11,0.6)";
+          ctx.fillRect(sx - 4, HM.y, 8, h);
+          ctx.fillStyle = ACCENT;
+          ctx.fillRect(sx - 1.5, HM.y, 3, h);
+          ctx.fillStyle = rgba(ACCENT, 0.2);
+          ctx.fillRect(x, HM.y, w * S.scan, h);
+        }
+        ctx.restore();
+      }
+      name(HM, "homr", "reads the photo. Azure, 4 GB", a);
+      ctx.save();
+      ctx.globalAlpha *= a;
+      ctx.font = '400 20px "JetBrains Mono"';
+      ctx.textAlign = "right";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = up > 0.5 ? INK : MUTED;
+      ft(ctx, up > 0.5 ? "awake, 1 replica" : "asleep, 0 replicas", HM.x + HM.w, HM.y - 14);
+      ctx.restore();
+    }
+    function claude() {
+      const a = S.node[3];
+      if (a <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= a;
+      ctx.fillStyle = STONE;
+      rrect(ctx, CL.x, CL.y, CL.w, CL.h, 8);
+      ctx.fill();
+      ctx.font = '400 22px "JetBrains Mono"';
+      ctx.fillStyle = CHAR;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ft(ctx, "claude-haiku-5-5", CL.x + 22, CL.y + CL.h / 2 + 1, { on: "claude" });
+      ctx.restore();
+      zone(ctx, CL.x, CL.y, CL.w, CL.h, "claude");
+      frame2(CL, S.lit.c, a);
+      name(CL, "Claude", "the backup reader, and the coach", a);
+    }
+    function postgres() {
+      const a = S.node[4];
+      if (a <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= a;
+      ctx.fillStyle = STONE;
+      rrect(ctx, PG.x, PG.y, PG.w, PG.h, 8);
+      ctx.fill();
+      ctx.font = '400 22px "JetBrains Mono"';
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      TABLES.forEach((row, r) => row.forEach((t, c) => {
+        const hit = t === "Pieces" ? S.saved : t === "Section_Reps" ? S.reps : 0, x = PG.x + 24 + c * 168, y = PG.y + 30 + r * 34;
+        ctx.fillStyle = hit > 3e-3 ? INK : CHAR;
+        ft(ctx, t, x, y, { on: "postgres" });
+        if (hit > 3e-3) {
+          ctx.fillStyle = rgba(INK, hit);
+          ctx.fillRect(x, y + 14, ctx.measureText(t).width * hit, 2);
+        }
+      }));
+      ctx.restore();
+      zone(ctx, PG.x, PG.y, PG.w, PG.h, "postgres");
+      frame2(PG, S.lit.p, a);
+      name(PG, "Postgres", "Neon. Every piece and every rep", a);
+    }
+    function wires() {
+      if (S.wire <= 3e-3) return;
+      Object.keys(WIRE).forEach((w) => {
+        const [a, b, c, d] = WIRE[w], hot = S.hot[w];
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        const n = 40, upto = Math.round(n * S.wire);
+        for (let i = 1; i <= upto; i++) {
+          const p = at(w, i / n);
+          ctx.lineTo(p.x, p.y);
+        }
+        if (w === "fc") ctx.setLineDash([9, 9]);
+        ctx.strokeStyle = rgba(INK, 0.3 + 0.65 * hot);
+        ctx.lineWidth = 2 + 1.6 * hot;
+        ctx.lineCap = "round";
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (S.wire > 0.98) for (let i = 0; i < 3; i++) {
+          const ph = (T * 0.11 + i / 3 + w.charCodeAt(1) % 7 / 7) % 1, p = at(w, ph);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 3, 0, 7);
+          ctx.fillStyle = rgba(INK, 0.5 * Math.sin(Math.PI * ph));
+          ctx.fill();
+        }
         ctx.restore();
       });
     }
-    function photoStrip() {
-      if (S.strip <= 3e-3 || !paper) return;
-      const e = ease.expoOut(S.strip), dx2 = (1 - e) * -260;
+    function packet() {
+      const p = S.pk;
+      if (p.a <= 3e-3) return;
+      const q = at(p.w, p.t);
       ctx.save();
-      ctx.globalAlpha *= sm(0, 0.4, S.strip);
-      ctx.translate(X02 + 650 + dx2, YA + SH / 2);
-      ctx.rotate((1 - S.up) * -0.014);
-      ctx.translate(-650, -SH / 2);
-      ctx.drawImage(paper.c, (PAD + 50 - MARG) * 3, (PAD + photo2.sys[0].top - UP) * 3, (900 + MARG * 2) * 3, UH * 3, 0, 0, 1300, SH);
-      ctx.restore();
-      zone(ctx, X02, YA, 1300, SH, "photo");
-      if (S.up > 0 && S.up < 1) {
-        ctx.fillStyle = rgba(INK, 0.9 * (1 - sm(0.85, 1, S.up)));
-        ctx.fillRect(X02, YA + SH + 14, 1300 * ease.cubicInOut(sm(0, 0.8, S.up)), 3);
-      }
-      ctx.save();
-      ctx.globalAlpha *= S.strip * S.in;
-      ctx.font = '400 20px "JetBrains Mono"';
-      ctx.fillStyle = SOFT;
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ft(ctx, "IMG_4127.JPG", X12, YA - 24);
-      ctx.restore();
-    }
-    function reading() {
-      if (S.read <= 3e-3) return;
-      const hx = headX(S.read);
-      ctx.fillStyle = "rgba(10,10,11,0.62)";
-      ctx.fillRect(X02, YA, clamp(hx - X02, 0, 1300), SH);
-      ctx.save();
-      ctx.strokeStyle = ACCENT;
-      ctx.lineWidth = 2.4;
-      boxes.forEach((b) => {
-        if (b.x + b.w / 2 > hx) return;
-        const p = clamp((hx - (b.x + b.w / 2)) / 70, 0, 1), k = 1 + 0.5 * (1 - ease.expoOut(p));
-        ctx.globalAlpha = p;
-        ctx.strokeRect(b.x + b.w / 2 - b.w * k / 2, b.y + b.h / 2 - b.h * k / 2, b.w * k, b.h * k);
-      });
-      ctx.restore();
-      ctx.save();
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      notes.forEach((n) => {
-        if (n.x > hx) return;
-        const p = ease.expoOut(clamp((hx - n.x) / 90, 0, 1));
-        ctx.globalAlpha = p;
-        ctx.fillStyle = S.kept >= 1 ? INK : S.kept <= 0 ? ACCENT : INK;
-        if (S.kept > 0 && S.kept < 1) ctx.fillStyle = `rgb(${lerp(255, 244, S.kept)},${lerp(214, 244, S.kept)},${lerp(10, 241, S.kept)})`;
-        ctx.font = '500 26px "JetBrains Mono"';
-        ft(ctx, n.name, n.x, YB + 24 - (1 - p) * 26, { on: "data" });
-        ctx.fillStyle = S.kept > 0.5 ? MUTED : rgba(ACCENT, 0.7);
-        ctx.font = '400 20px "JetBrains Mono"';
-        ft(ctx, fmt(n.q), n.x, YB + 58 - (1 - p) * 26, { on: "data" });
-      });
-      ctx.restore();
-    }
-    function head(p, dashed) {
-      if (p < 0 || p > 1) return;
-      const x = headX(p), y0 = YA - 16, y1 = YB + 86;
-      ctx.save();
-      ctx.strokeStyle = ACCENT;
-      ctx.lineWidth = 3.5;
-      if (dashed) ctx.setLineDash([12, 10]);
-      ctx.beginPath();
-      ctx.moveTo(x, y0);
-      ctx.lineTo(x, y1);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (!dashed) {
-        const gl = ctx.createLinearGradient(x - 80, 0, x, 0);
-        gl.addColorStop(0, rgba(ACCENT, 0));
-        gl.addColorStop(1, rgba(ACCENT, 0.13));
-        ctx.fillStyle = gl;
-        ctx.fillRect(x - 80, YA, 80, SH);
-      }
-      ctx.restore();
-    }
-    function table() {
-      if (S.kept <= 3e-3 || !live) return;
-      const e = ease.cubicInOut(S.kept), y0 = YB - 10, y1 = YB + 84;
-      ctx.save();
-      ctx.strokeStyle = rgba(INK, 0.34);
-      ctx.lineWidth = 1;
-      [y0, YB + 42, y1].forEach((y) => {
-        ctx.beginPath();
-        ctx.moveTo(X02, y + 0.5);
-        ctx.lineTo(X02 + 1300 * e, y + 0.5);
-        ctx.stroke();
-      });
-      [X02, ...live.bars.slice(0, 4).map((b) => ux(b.right) + (b.i === 3 ? MARG * SS : -14))].forEach((x) => {
-        if (x - X02 > 1300 * e + 1) return;
-        ctx.beginPath();
-        ctx.moveTo(Math.round(x) + 0.5, y0);
-        ctx.lineTo(Math.round(x) + 0.5, y1);
-        ctx.stroke();
-      });
-      zone(ctx, X02, y0, 1300, y1 - y0, "data");
-      ctx.globalAlpha *= sm(0.5, 1, S.kept);
-      ctx.font = '400 20px "JetBrains Mono"';
-      ctx.fillStyle = MUTED;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ft(ctx, "pitch", X02 + 22, YB + 24, { on: "data" });
-      ft(ctx, "beats", X02 + 22, YB + 58, { on: "data" });
-      ctx.restore();
-    }
-    function liveStrip() {
-      if (S.drawn <= 3e-3 || !live) return;
-      const w = 1300 * ease.cubicInOut(S.drawn);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(X02, YC - 4, w, SH + 8);
-      ctx.clip();
-      ctx.drawImage(live.img, (50 - MARG) * RS, (live.sys[0].top - UP) * RS, (900 + MARG * 2) * RS, UH * RS, X02, YC, 1300, SH);
-      ctx.restore();
-      zone(ctx, X02, YC + 20, 1300, SH - 40, "live");
-      if (S.drawn < 1) {
+      ctx.globalAlpha *= p.a;
+      ctx.translate(q.x, q.y);
+      if (p.kind === "photo" && ready(sheet)) {
+        ctx.drawImage(sheet, -46, -33, 92, 66);
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(-46, -33, 92, 66);
+      } else {
+        const s = p.kind;
+        ctx.font = '500 22px "JetBrains Mono"';
+        const w = ctx.measureText(s).width + 32;
+        rrect(ctx, -w / 2, -21, w, 42, 21);
         ctx.fillStyle = INK;
-        ctx.fillRect(X02 + w - 1.5, YC - 8, 3, SH + 16);
+        ctx.fill();
+        ctx.fillStyle = PAPER;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(s, 0, 1);
       }
-      if (S.play >= 0) {
-        const first = notes.filter((n) => n.bar < 2), t = S.play * first.length, i = Math.min(first.length - 1, Math.floor(t));
-        if (S.play < 1) {
-          ctx.fillStyle = ACCENT;
-          rrect(ctx, first[i].x - 3.5, YC + (UP - 24) * SS, 7, 88 * SS, 3.5);
-          ctx.fill();
-        }
-        first.forEach((n, j) => {
-          const f = clamp(1 - (t - j) / 1.6, 0, 1);
-          if (j > t || f <= 0) return;
-          ctx.beginPath();
-          ctx.arc(n.x, YC + n.y, (9 + 8 * (1 - f)) * SS, 0, 7);
-          ctx.strokeStyle = rgba(ACCENT, f);
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-        });
-      }
-      if (S.heard > 3e-3) {
-        const rest = notes.filter((n) => n.bar >= 2), upto = S.heard * rest.length;
-        ctx.fillStyle = ACCENT;
-        rest.forEach((n, j) => {
-          const p = clamp(upto - j, 0, 1);
-          if (p <= 0) return;
-          ctx.beginPath();
-          ctx.arc(n.x, YC + n.y, 4.4 * SS * ease.expoOut(p), 0, 7);
-          ctx.fill();
-        });
-      }
+      ctx.restore();
+    }
+    function caption() {
+      const c = S.cap;
+      if (c.a <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= c.a;
+      ctx.font = '400 24px "JetBrains Mono"';
+      ctx.fillStyle = INK;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "center";
+      ft(ctx, c.s, F.x + F.w / 2, F.y - 40 + (1 - c.a) * 8);
+      ctx.restore();
     }
     function draw(dt) {
       tw.update(dt);
@@ -1992,87 +2504,173 @@
       }
       ctx.fillStyle = PAPER;
       ctx.fillRect(0, 0, W, H);
-      kicker(ctx, "What happens to a photo", S.in);
-      if (!photo2 || !live) return;
-      photoStrip();
-      table();
-      reading();
-      liveStrip();
-      head(S.scan, false);
-      head(S.again, true);
-      names();
+      kicker(ctx, "How it fits together", S.in);
+      if (!have) return;
+      wires();
+      browser2();
+      flask();
+      homr();
+      claude();
+      postgres();
+      caption();
+      packet();
     }
     const loop = new Loop(draw);
+    function send(w, rev, kind, dur = 0.8, say = null) {
+      S.pk = { a: 0, w, t: rev ? 1 : 0, kind };
+      tw.to(S.pk, { a: 1 }, 0.15, ease.linear);
+      tw.to(S.pk, { t: rev ? 0 : 1 }, dur, ease.cubicInOut);
+      S.hot[w] = 1;
+      later(dur * 1e3 + 500, () => tw.to(S.hot, { [w]: 0 }, 0.9, ease.linear));
+      later(dur * 1e3 - 60, () => tw.to(S.pk, { a: 0 }, 0.15, ease.linear));
+      if (say) {
+        S.cap = { a: 0, s: say, w };
+        tw.to(S.cap, { a: 1 }, 0.25, ease.linear);
+        later(dur * 1e3 + 900, () => {
+          if (S.cap.s === say) tw.to(S.cap, { a: 0 }, 0.4, ease.linear);
+        });
+      }
+      sfx.note(TUNE[hop++ % TUNE.length], 0.75, 0.45);
+    }
+    const glow = (k, ms = 900) => {
+      S.lit[k] = 1;
+      later(ms, () => tw.to(S.lit, { [k]: 0 }, 0.8, ease.linear));
+    };
     function set(n) {
       tw.clear();
       timers = [];
-      Object.assign(S, { in: 1, strip: 1, up: n >= 1 ? 1 : 0, scan: -1, again: -1, read: n >= 2 ? 1 : 0, kept: n >= 4 ? 1 : 0, drawn: n >= 5 ? 1 : 0, play: n >= 5 ? 1 : -1, heard: n >= 5 ? 1 : 0 });
-      S.name = STACK.map((_, i) => n > i ? 1 : 0);
+      hop = 0;
+      Object.assign(S, { in: 1, wire: 1, scr: n >= 2 ? 3 : n >= 1 ? 1 : 0, awake: 0, scan: 0, read: 0, saved: n >= 1 ? 1 : 0, reps: n >= 2 ? 1 : 0, fall: 0, mic: 0 });
+      S.node = [1, 1, 1, 1, 1];
+      S.hot = { bf: 0, fh: 0, fc: 0, fp: 0 };
+      S.lit = { f: 0, h: 0, c: 0, p: 0, b: 0 };
+      S.pk.a = 0;
+      S.cap.a = 0;
+    }
+    function arrive() {
+      Object.assign(S, { in: 0, wire: 0 });
+      S.node = [0, 0, 0, 0, 0];
+      tw.to(S, { in: 1 }, 0.6, ease.linear);
+      [0, 1, 2, 3, 4].forEach((i) => later(150 + i * 170, () => tw.to(S.node, { [i]: 1 }, 0.7)));
+      later(900, () => tw.to(S, { wire: 1 }, 1.1, ease.cubicInOut));
+    }
+    function forward(n) {
+      if (n === 1) {
+        hop = 0;
+        send("bf", false, "photo", 0.9, "POST /api/pieces");
+        later(950, () => {
+          glow("f");
+          send("fh", false, "photo", 0.9, "POST /read");
+        });
+        later(1900, () => {
+          tw.to(S, { awake: 1 }, 0.5, ease.linear);
+          tw.to(S, { read: 1 }, 0.3, ease.linear);
+          glow("h", 2300);
+        });
+        later(2400, () => {
+          S.scan = 1e-3;
+          tw.to(S, { scan: 1 }, 1.2, ease.linear);
+          sfx.sweep(1.2, 0.8);
+        });
+        later(3750, () => {
+          tw.to(S, { read: 0 }, 0.4, ease.linear);
+          send("fh", true, "MusicXML", 0.8);
+        });
+        later(4600, () => {
+          glow("f");
+          send("fp", false, "MusicXML", 0.8);
+        });
+        later(5450, () => {
+          glow("p");
+          tw.to(S, { saved: 1 }, 0.5, ease.linear);
+          send("bf", true, "MusicXML", 0.8, "GET /api/pieces/8/musicxml");
+        });
+        later(6300, () => {
+          tw.to(S, { scr: 1 }, 0.6, ease.linear);
+          tw.to(S, { awake: 0 }, 1.6, ease.linear);
+        });
+        later(7300, () => {
+          S.cap = { a: 0, s: "when homr can\u2019t read a page", w: "fc" };
+          tw.to(S.cap, { a: 1 }, 0.3, ease.linear);
+          S.hot.fc = 1;
+          glow("c", 1300);
+          sfx.note(TUNE[hop++ % TUNE.length], 0.5, 0.45);
+          later(1700, () => {
+            tw.to(S.hot, { fc: 0 }, 0.9, ease.linear);
+            tw.to(S.cap, { a: 0 }, 0.5, ease.linear);
+          });
+        });
+      }
+      if (n === 2) {
+        hop = 7;
+        tw.to(S, { scr: 2 }, 0.6, ease.linear);
+        tw.to(S, { mic: 1 }, 0.4, ease.linear);
+        later(2e3, () => {
+          tw.to(S, { mic: 0 }, 0.6, ease.linear);
+          send("bf", false, "a rep", 0.8, "POST /api/sections/1/reps");
+        });
+        later(2850, () => {
+          glow("f");
+          send("fp", false, "a rep", 0.8);
+        });
+        later(3700, () => {
+          glow("p");
+          tw.to(S, { reps: 1 }, 0.5, ease.linear);
+        });
+        later(4300, () => send("bf", false, "?", 0.7, "POST /api/coach"));
+        later(5050, () => {
+          glow("f");
+          send("fp", true, "your record", 0.7);
+        });
+        later(5800, () => send("fc", false, "your record", 0.7));
+        later(6550, () => {
+          glow("c", 1100);
+        });
+        later(7300, () => send("fc", true, "one next step", 0.7));
+        later(8050, () => {
+          glow("f");
+          send("bf", true, "one next step", 0.8);
+        });
+        later(8900, () => tw.to(S, { scr: 3 }, 0.6, ease.linear));
+      }
+    }
+    function begin(step) {
+      set(step);
+      if (step === 0) arrive();
     }
     return {
       enter(step) {
         resize();
-        set(step);
-        if (step === 0) {
-          S.in = 0;
-          S.strip = 0;
-          tw.to(S, { in: 1 }, 0.9, ease.linear);
-          later(250, () => tw.to(S, { strip: 1 }, 1.3, ease.linear));
-        }
+        cur = step;
+        entered = true;
+        if (have) begin(step);
         loop.start();
       },
       step(n, dir) {
+        cur = n;
+        if (!have) return;
         if (dir < 0) return set(n);
-        if (n === 1) {
-          tw.to(S, { up: 1 }, 1.3, ease.linear);
-          later(700, () => tw.to(S.name, { 0: 1 }, 0.7));
-        }
-        if (n === 2) {
-          tw.to(S.name, { 1: 1 }, 0.7);
-          later(350, () => {
-            S.scan = 0;
-            tw.to(S, { scan: 1.02, read: 1 }, 3, ease.cubicInOut, () => {
-              S.scan = -1;
-            });
-          });
-        }
-        if (n === 3) {
-          tw.to(S.name, { 2: 1 }, 0.7);
-          later(350, () => {
-            S.again = 0;
-            tw.to(S, { again: 1.02 }, 1.5, ease.cubicInOut, () => {
-              S.again = -1;
-            });
-          });
-        }
-        if (n === 4) {
-          tw.to(S.name, { 3: 1 }, 0.7);
-          later(200, () => tw.to(S, { kept: 1 }, 1.3, ease.linear));
-        }
-        if (n === 5) {
-          tw.to(S.name, { 4: 1 }, 0.7);
-          later(250, () => tw.to(S, { drawn: 1 }, 1.3, ease.linear));
-          later(1700, () => {
-            S.play = 0;
-            tw.to(S, { play: 1 }, 8 * 60 / BPM * 0.5, ease.linear);
-          });
-          later(1700 + 2500, () => tw.to(S, { heard: 1 }, 1.6, ease.linear));
-        }
+        forward(n);
       },
       leave() {
         timers = [];
+        entered = false;
         loop.stop();
       },
       replay() {
-        this.enter(0);
+        if (have) {
+          set(Math.max(0, cur - 1));
+          if (cur === 0) arrive();
+          else forward(cur);
+        }
       }
     };
   }
 
   // js/anim/free.js
-  var OURS = ["Your own sheet music", "No trial, no card", "Listen and loop", "Auto-mark and the coach"];
-  var RW2 = 760;
-  var RX2 = (W - RW2) / 2;
+  var OURS = ["Your own sheet music", "Free, no card needed", "Listen and loop", "Auto-mark and the coach"];
+  var RW3 = 760;
+  var RX3 = (W - RW3) / 2;
   var RY2 = 168;
   var LH = 86;
   var TOP = RY2 + 112;
@@ -2102,21 +2700,21 @@
       ctx.translate(0, (1 - ease.expoOut(S.in)) * 40);
       ctx.fillStyle = INK;
       ctx.beginPath();
-      ctx.moveTo(RX2, RY2);
-      ctx.lineTo(RX2 + RW2, RY2);
-      ctx.lineTo(RX2 + RW2, RY2 + h);
-      for (let px = RX2 + RW2; px > RX2; px -= 20) {
+      ctx.moveTo(RX3, RY2);
+      ctx.lineTo(RX3 + RW3, RY2);
+      ctx.lineTo(RX3 + RW3, RY2 + h);
+      for (let px = RX3 + RW3; px > RX3; px -= 20) {
         ctx.lineTo(px - 10, RY2 + h + 12);
         ctx.lineTo(px - 20, RY2 + h);
       }
       ctx.closePath();
       ctx.fill();
-      zone(ctx, RX2, RY2, RW2, h + 12, "receipt");
-      label(ctx, "Receipt", RX2 + RW2 / 2, RY2 + 58, { align: "center", color: GREY, on: "receipt", alpha: 1 - S.head });
-      label(ctx, "The Nice Plates", RX2 + RW2 / 2, RY2 + 58, { align: "center", color: GREY, on: "receipt", alpha: S.head });
+      zone(ctx, RX3, RY2, RW3, h + 12, "receipt");
+      label(ctx, "Receipt", RX3 + RW3 / 2, RY2 + 58, { align: "center", color: GREY, on: "receipt", alpha: 1 - S.head });
+      label(ctx, "The Nice Plates", RX3 + RW3 / 2, RY2 + 58, { align: "center", color: GREY, on: "receipt", alpha: S.head });
       ctx.textBaseline = "middle";
       BILL.forEach((b, i) => {
-        const p = S.ln[i], y = TOP + i * LH + LH / 2, xl = RX2 + 44, xr = RX2 + RW2 - 44;
+        const p = S.ln[i], y = TOP + i * LH + LH / 2, xl = RX3 + 44, xr = RX3 + RW3 - 44;
         ctx.font = '400 32px "JetBrains Mono"';
         const oldA = 1 - sm(0.3, 0.5, p), newP = sm(0.45, 1, p);
         if (oldA > 3e-3) {
@@ -2139,7 +2737,7 @@
         if (newP > 3e-3) {
           ctx.save();
           ctx.beginPath();
-          ctx.rect(RX2, y - LH / 2, 44 + (RW2 - 240) * ease.expoOut(newP), LH);
+          ctx.rect(RX3, y - LH / 2, 44 + (RW3 - 240) * ease.expoOut(newP), LH);
           ctx.clip();
           ctx.fillStyle = DARK;
           ctx.textAlign = "left";
@@ -2160,12 +2758,12 @@
       });
       const ty = TOP + BILL.length * LH + 78, total = BILL.reduce((s, _, i) => s + amt(i), 0);
       ctx.fillStyle = DARK;
-      ctx.fillRect(RX2 + 44, ty - 62, RW2 - 88, 2.5);
+      ctx.fillRect(RX3 + 44, ty - 62, RW3 - 88, 2.5);
       ctx.font = `500 ${lerp(48, 64, S.big)}px "JetBrains Mono"`;
       ctx.textAlign = "left";
-      ft(ctx, "Total", RX2 + 44, ty, { on: "receipt" });
+      ft(ctx, "Total", RX3 + 44, ty, { on: "receipt" });
       ctx.textAlign = "right";
-      ft(ctx, money(Math.max(0, total)), RX2 + RW2 - 44, ty, { on: "receipt" });
+      ft(ctx, money(Math.max(0, total)), RX3 + RW3 - 44, ty, { on: "receipt" });
       ctx.font = '400 22px "JetBrains Mono"';
       ctx.fillStyle = GREY;
       ctx.textAlign = "left";
@@ -2173,22 +2771,25 @@
       if (starA > 3e-3) {
         ctx.save();
         ctx.globalAlpha *= starA;
-        ft(ctx, "*then $36.99 a year", RX2 + 44, ty + 70, { on: "receipt" });
+        ft(ctx, "*then $36.99 a year", RX3 + 44, ty + 70, { on: "receipt" });
         ctx.restore();
       }
       if (S.note > 3e-3) {
         ctx.save();
         ctx.globalAlpha *= S.note;
-        ft(ctx, "Our side: under 1\xA2 when Claude reads a page", RX2 + 44, ty + 70, { on: "receipt" });
+        ft(ctx, "Our side: under 1\xA2 when Claude reads a page", RX3 + 44, ty + 70, { on: "receipt" });
         ctx.restore();
       }
       ctx.restore();
     }
     const loop = new Loop(draw);
+    let stop = () => {
+    };
     function set(n) {
       tw.clear();
       timers = [];
-      Object.assign(S, { in: 1, ln: BILL.map(() => +(n >= 1)), head: +(n >= 1), big: +(n >= 2), note: +(n >= 2) });
+      stop();
+      Object.assign(S, { in: 1, ln: BILL.map(() => +(n >= 1)), head: +(n >= 1), big: +(n >= 1), note: +(n >= 1) });
     }
     return {
       enter(step) {
@@ -2204,46 +2805,57 @@
         if (dir < 0) return set(n);
         if (n === 1) {
           tw.to(S, { head: 1 }, 0.6, ease.linear);
-          BILL.forEach((_, i) => later(200 + i * 620, () => tw.to(S.ln, { [i]: 1 }, 1.5, ease.linear)));
-        }
-        if (n === 2) {
-          tw.to(S, { big: 1 }, 1);
-          later(500, () => tw.to(S, { note: 1 }, 0.6, ease.linear));
+          BILL.forEach((_, i) => later(200 + i * 900, () => {
+            tw.to(S.ln, { [i]: 1 }, 1.5, ease.linear);
+            sfx.print(7, 0.9);
+          }));
+          later(200 + 3 * 900 + 1700, () => {
+            tw.to(S, { big: 1 }, 1);
+            stop();
+            stop = play([{ midi: [50, 57, 62, 66], q: 4 }], 60, { gain: 0.32, ring: 1.6 });
+          });
+          later(200 + 3 * 900 + 2500, () => tw.to(S, { note: 1 }, 0.6, ease.linear));
         }
       },
       leave() {
         timers = [];
+        stop();
         loop.stop();
       },
       replay() {
         this.enter(0);
+      },
+      mute() {
+        stop();
       }
     };
   }
 
   // js/anim/thennow.js
-  var L = { x: 140, y: 268, w: 736, h: 552 };
-  var C = { x: 496, y: 206, w: 928, h: 696 };
-  var R = { x: 1004, y: 314, w: 776, h: 485 };
+  var L = { x: 140, y: 236, w: 736, h: 552 };
+  var C2 = { x: 496, y: 206, w: 928, h: 696 };
+  var R = { x: 1004, y: 282, w: 776, h: 485 };
   var PAIRS = [
     // [whiteboard fx, fy] -> [home fx, fy]
     [[0.173, 0.339], [0.067, 0.2]],
     // the sidebar
     [[0.513, 0.407], [0.465, 0.295]],
     // the piece tiles
-    [[0.334, 0.712], [0.357, 0.115]],
+    [[0.334, 0.712], [0.357, 0.125]],
     // time practiced
-    [[0.632, 0.712], [0.775, 0.115]]
+    [[0.632, 0.712], [0.775, 0.125]]
     // the streak
   ];
+  var ROWS = [["b04ec16", L], ["f7fd8bb", R]];
   function thennow(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
-    const wb = photo("whiteboard.jpg"), home = photo("app-home.png");
-    const S = { in: 0, now: 0, ln: PAIRS.map(() => 0) };
+    const wb = photo("whiteboard.jpg"), home = pic("app/home.png");
+    ROWS.forEach(([s]) => pic(`gh/c-${s}.png`));
+    const S = { in: 0, now: 0, ln: PAIRS.map(() => 0), row: ROWS.map(() => 0) };
     const tw = new Tweens();
     let T = 0, timers = [];
     const later = (ms, fn) => timers.push({ at: T + ms / 1e3, fn });
-    function pic(im, r, a, dx2) {
+    function picture(im, r, a, dx2) {
       if (a <= 3e-3) return;
       ctx.save();
       ctx.globalAlpha *= a;
@@ -2265,11 +2877,26 @@
       ctx.fillStyle = PAPER;
       ctx.fillRect(0, 0, W, H);
       kicker(ctx, "The first sketch", S.in);
-      const e = ease.cubicInOut(sm(0, 0.8, S.now)), wr = { x: lerp(C.x, L.x, e), y: lerp(C.y, L.y, e), w: lerp(C.w, L.w, e), h: lerp(C.h, L.h, e) };
+      const e = ease.cubicInOut(sm(0, 0.8, S.now)), wr = { x: lerp(C2.x, L.x, e), y: lerp(C2.y, L.y, e), w: lerp(C2.w, L.w, e), h: lerp(C2.h, L.h, e) };
       label(ctx, "Whiteboard, Sep 21", wr.x, wr.y - 30, { alpha: S.in });
-      pic(wb, wr, S.in, 0);
-      label(ctx, "Home, Nov 23", R.x, R.y - 30, { alpha: sm(0.6, 1, S.now) });
-      pic(home, R, sm(0.45, 1, S.now), (1 - ease.expoOut(sm(0.45, 1, S.now))) * 60);
+      picture(wb, wr, S.in, 0);
+      label(ctx, "Home today", R.x, R.y - 30, { alpha: sm(0.6, 1, S.now) });
+      picture(home, R, sm(0.45, 1, S.now), (1 - ease.expoOut(sm(0.45, 1, S.now))) * 60);
+      let under = { [L.x]: L.y + L.h + 14, [R.x]: R.y + R.h + 14 };
+      ROWS.forEach(([s, box2], i) => {
+        const c = real_default.crows[s], im = pic(`gh/c-${s}.png`), h = box2.w * c.h / c.w, y = under[box2.x];
+        under[box2.x] += h + 8;
+        const a = S.row[i];
+        if (a <= 3e-3 || !ok(im)) return;
+        ctx.save();
+        ctx.globalAlpha *= a;
+        ctx.drawImage(im, box2.x, y + (1 - ease.expoOut(a)) * 12, box2.w, h);
+        ctx.strokeStyle = rgba(INK, 0.28);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(box2.x + 0.5, y + 0.5, box2.w - 1, h - 1);
+        ctx.restore();
+        zone(ctx, box2.x, y, box2.w, h, "commit");
+      });
       PAIRS.forEach(([a, b], i) => {
         const p = S.ln[i];
         if (p <= 3e-3) return;
@@ -2280,9 +2907,9 @@
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(x1, y1);
-        const N = 40;
-        for (let k = 1; k <= N * e2; k++) {
-          const t = k / N;
+        const N2 = 40;
+        for (let k = 1; k <= N2 * e2; k++) {
+          const t = k / N2;
           const x = (1 - t) ** 3 * x1 + 3 * (1 - t) ** 2 * t * mx + 3 * (1 - t) * t * t * mx + t ** 3 * x2;
           const y = (1 - t) ** 3 * y1 + 3 * (1 - t) ** 2 * t * y1 + 3 * (1 - t) * t * t * y2 + t ** 3 * y2;
           ctx.lineTo(x, y);
@@ -2307,6 +2934,7 @@
       S.in = 1;
       S.now = n >= 1 ? 1 : 0;
       S.ln = PAIRS.map(() => n >= 1 ? 1 : 0);
+      S.row = ROWS.map(() => n >= 1 ? 1 : 0);
     }
     return {
       enter(step) {
@@ -2322,7 +2950,12 @@
         if (dir < 0) return set(n);
         if (n === 1) {
           tw.to(S, { now: 1 }, 1.7, ease.linear);
-          PAIRS.forEach((_, i) => later(1700 + i * 220, () => tw.to(S.ln, { [i]: 1 }, 0.9, ease.linear)));
+          later(500, () => sfx.sweep(0.9, 0.6));
+          PAIRS.forEach((_, i) => later(1700 + i * 220, () => {
+            tw.to(S.ln, { [i]: 1 }, 0.9, ease.linear);
+            later(820, () => sfx.tick(0.8, 1.1));
+          }));
+          ROWS.forEach((_, i) => later(2900 + i * 320, () => tw.to(S.row, { [i]: 1 }, 0.7, ease.linear)));
         }
       },
       leave() {
@@ -2336,41 +2969,131 @@
   }
 
   // js/anim/rhythm.js
+  var CM = real_default.commits;
+  var N = CM.rows.length;
   var DAY0 = Date.UTC(2026, 8, 16);
   var DAYS = 68;
+  var SPAN = (DAYS + 1) * 864e5;
   var X0 = 140;
   var X1 = 1780;
-  var BASE = 800;
-  var PLAN_Y = 214;
+  var BASE2 = 968;
+  var PLAN_Y = 716;
   var dx = (d) => X0 + (d + 0.5) / (DAYS + 1) * (X1 - X0);
   var day = (m, d) => Math.round((Date.UTC(2026, m - 1, d) - DAY0) / 864e5);
-  var COMMITS = "09-16 1;09-17 2;09-21 5;09-23 3;09-24 1;09-28 3;09-30 1;10-01 7;10-02 10;10-04 1;10-05 7;10-08 7;10-13 3;10-14 2;10-15 22;10-17 1;10-18 8;10-19 1;10-21 10;10-24 31;10-26 48;10-28 10;10-29 2;11-01 2;11-02 39;11-03 4;11-04 6;11-05 10;11-06 8;11-09 14;11-10 1;11-11 82;11-13 13;11-16 6;11-23 1".split(";").map((s) => {
-    const [md, n] = s.split(" ");
-    const [m, d] = md.split("-").map(Number);
-    return { d: day(m, d), n: +n };
+  var local = (ms) => ms - (ms < Date.UTC(2026, 10, 1, 6) ? 4 : 5) * 36e5;
+  var OLD = CM.rows.slice().reverse().map((r) => ({ ...r, at: clamp((local(Date.parse(r.when)) - DAY0) / SPAN, 0, 0.9999) }));
+  var BL = 6;
+  var GAP = 1;
+  var PER = 3;
+  var seen = {};
+  var BLOCKS = OLD.map((r) => {
+    const d = Math.floor(r.at * (DAYS + 1)), j = (seen[d] = (seen[d] || 0) + 1) - 1;
+    return { x: dx(d) - (PER * (BL + GAP) - GAP) / 2 + j % PER * (BL + GAP), y: BASE2 - 3 - (Math.floor(j / PER) + 1) * (BL + GAP) + GAP, at: r.at };
   });
-  var TOTAL = COMMITS.reduce((s, c) => s + c.n, 0);
-  var BL = 10;
-  var GAP = 2;
-  var BLOCKS = COMMITS.flatMap((c) => Array.from({ length: c.n }, (_, j) => ({ x: dx(c.d) - BL - GAP / 2 + j % 2 * (BL + GAP), y: BASE - 3 - (Math.floor(j / 2) + 1) * (BL + GAP) + GAP, at: (c.d + j / c.n * 0.9) / (DAYS + 1) })));
   var MEET = [];
   for (let d = 0; d <= DAYS; d++) {
     const wd = new Date(DAY0 + d * 864e5).getUTCDay();
     if (wd === 1 || wd === 4) MEET.push(d);
   }
-  var MILES = [
-    { d: day(10, 5), t: "pages and a database", row: 0 },
-    { d: day(10, 15), t: "scores draw, sign in works", row: 1 },
-    { d: day(10, 28), t: "it hears you play", row: 0 },
-    { d: day(11, 11), t: "UI and accessibility fixes", row: 1 }
-  ];
   var MONTHS = [["Oct", day(10, 1)], ["Nov", day(11, 1)]];
+  var PRS = Object.entries(real_default.prs).filter(([, p]) => p.at).map(([n, p]) => ({ n: +n, ...p, d: Math.floor((local(Date.parse(p.at)) - DAY0) / 864e5) })).sort((a, b) => a.d - b.d);
+  var MERGED = 35;
+  var SHOW = [6, 7, 4, 12, 21, 28].filter((n) => real_default.prs[n]);
+  var WIN3 = { x: 140, y: 190, w: 800, h: 434 };
+  var REPO = { x: 1e3, y: 190, w: 780, h: 434 };
+  var KS = WIN3.w / CM.w;
+  var VIEW = WIN3.h / KS;
+  var FILES3 = [...CM.tiles.map((t) => "gh/" + t.f), "gh/repo.png", ...SHOW.map((n) => `gh/pr-${n}.png`)];
+  var GH = "#0d1117";
+  var WEEK1 = 6 / (DAYS + 1);
   function rhythm(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
-    const S = { in: 0, plan: 0, sweep: 0, miles: 0, prs: 0 };
+    let have = false, cur = 0, entered = false, scroll = CM.h - VIEW, lastN = 0, lastTick = 0;
+    const S = { in: 0, plan: 0, sweep: 0, num: 0, prs: 0, list: 0, row: SHOW.map(() => 0) };
     const tw = new Tweens();
     let T = 0, timers = [];
     const later = (ms, fn) => timers.push({ at: T + ms / 1e3, fn });
+    loaded(FILES3).then(() => {
+      have = true;
+      if (entered) begin(cur);
+    });
+    const count = (s) => {
+      let lo = 0, hi = N;
+      while (lo < hi) {
+        const m = lo + hi >> 1;
+        if (OLD[m].at <= s) lo = m + 1;
+        else hi = m;
+      }
+      return s >= 1 ? N : lo;
+    };
+    function bar(r, url, a) {
+      ctx.save();
+      ctx.globalAlpha *= a;
+      ctx.fillStyle = STONE;
+      rrect(ctx, r.x, r.y - 40, r.w, 48, 8);
+      ctx.fill();
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(r.x + 22 + i * 18, r.y - 20, 4.6, 0, 7);
+        ctx.strokeStyle = rgba(INK, 0.4);
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+      ctx.font = '400 19px "JetBrains Mono"';
+      ctx.fillStyle = MUTED;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ft(ctx, url, r.x + 88, r.y - 19, { on: "window" });
+      ctx.restore();
+    }
+    function commits(n, dt) {
+      const row = n > 0 ? OLD[n - 1] : OLD[0], want = clamp((n > 0 ? row.y : row.y + row.h) - 12, 0, CM.h - VIEW);
+      const v = (want - scroll) * (1 - Math.exp(-9 * dt));
+      scroll += v;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      ctx.clip();
+      ctx.fillStyle = GH;
+      ctx.fillRect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      const fast = Math.abs(v) / Math.max(dt, 1e-3) > 1400, pass = fast ? [-0.5, 0, 0.5] : [0];
+      pass.forEach((o) => {
+        ctx.globalAlpha = S.in * (1 - S.list) * (fast ? 0.42 : 1);
+        CM.tiles.forEach((t) => {
+          if (t.y + t.h < scroll - 40 || t.y > scroll + VIEW + 40) return;
+          const im = pic("gh/" + t.f);
+          if (!ok(im)) return;
+          ctx.drawImage(im, WIN3.x, WIN3.y + (t.y - scroll) * KS + o * v * 0.6, WIN3.w, t.h * KS);
+        });
+      });
+      ctx.globalAlpha = S.in * (1 - S.list);
+      if (n < N) {
+        const top = WIN3.y + ((n > 0 ? row.y : row.y + row.h) - scroll) * KS;
+        ctx.fillStyle = GH;
+        ctx.fillRect(WIN3.x, WIN3.y, WIN3.w, Math.max(0, top - WIN3.y - 2));
+      }
+      ctx.restore();
+    }
+    function pulls() {
+      if (S.list <= 3e-3) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      ctx.clip();
+      ctx.globalAlpha *= S.list;
+      ctx.fillStyle = GH;
+      ctx.fillRect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      SHOW.forEach((n, i) => {
+        const a = S.row[i];
+        if (a <= 3e-3) return;
+        const p = real_default.prs[n], h = WIN3.w * p.h / p.w, y = WIN3.y + 14 + i * (h + 5);
+        ctx.save();
+        ctx.globalAlpha *= a;
+        put(ctx, pic(`gh/pr-${n}.png`), WIN3.x + (1 - ease.expoOut(a)) * 40, y, WIN3.w, h);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
     function draw(dt) {
       tw.update(dt);
       T += dt;
@@ -2382,27 +3105,55 @@
       ctx.fillStyle = PAPER;
       ctx.fillRect(0, 0, W, H);
       kicker(ctx, "Ten weeks", S.in);
+      if (!have) return;
+      const n = count(S.sweep);
+      if (n > lastN && S.sweep > 0 && S.sweep < 1 && S.in > 0.9 && T - lastTick > 0.045) {
+        sfx.tick(Math.min(2.4, 1.1 + (n - lastN) * 0.2), 0.8 + n % 5 * 0.08);
+        lastTick = T;
+      }
+      lastN = n;
+      ctx.save();
+      ctx.globalAlpha *= S.in;
+      bar(WIN3, S.list > 0.5 ? "github.com/kava117/The-Nice-Plates/pulls" : "github.com/kava117/The-Nice-Plates/commits/main", 1);
+      bar(REPO, "github.com/kava117/The-Nice-Plates", 1);
+      const rp = pic("gh/repo.png"), rs = rp.naturalWidth / REPO.w;
+      ctx.fillStyle = GH;
+      ctx.fillRect(REPO.x, REPO.y, REPO.w, REPO.h);
+      if (ok(rp)) ctx.drawImage(rp, 0, 0, rp.naturalWidth, REPO.h * rs, REPO.x, REPO.y, REPO.w, REPO.h);
+      ctx.restore();
+      commits(n, dt);
+      pulls();
+      ctx.save();
+      ctx.globalAlpha *= S.in;
+      ctx.strokeStyle = rgba(INK, 0.3);
+      ctx.lineWidth = 1;
+      [WIN3, REPO].forEach((r) => {
+        rrect(ctx, r.x + 0.5, r.y - 39.5, r.w - 1, r.h + 39, 8);
+        ctx.stroke();
+        zone(ctx, r.x, r.y - 40, r.w, r.h + 40, "window");
+      });
+      ctx.restore();
       ctx.save();
       ctx.globalAlpha *= S.in;
       ctx.strokeStyle = rgba(INK, 0.4);
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(X0, BASE + 0.5);
-      ctx.lineTo(X1, BASE + 0.5);
+      ctx.moveTo(X0, BASE2 + 0.5);
+      ctx.lineTo(X1, BASE2 + 0.5);
       ctx.stroke();
-      label(ctx, "Sep 16", X0, BASE + 34);
-      label(ctx, "Nov 23", X1, BASE + 34, { align: "right" });
+      label(ctx, "Sep 16", X0, BASE2 + 30);
+      label(ctx, "Nov 23", X1, BASE2 + 30, { align: "right" });
       MONTHS.forEach(([m, d]) => {
         ctx.strokeStyle = rgba(INK, 0.4);
         ctx.beginPath();
-        ctx.moveTo(dx(d) - 12, BASE);
-        ctx.lineTo(dx(d) - 12, BASE + 12);
+        ctx.moveTo(dx(d) - 12, BASE2);
+        ctx.lineTo(dx(d) - 12, BASE2 + 10);
         ctx.stroke();
-        label(ctx, m, dx(d) - 12, BASE + 34, { align: "center" });
+        label(ctx, m, dx(d) - 12, BASE2 + 30, { align: "center" });
       });
       ctx.restore();
       if (S.plan > 3e-3) {
-        label(ctx, "The plan: meet every Monday and Thursday", X0, PLAN_Y - 38, { alpha: sm(0, 0.3, S.plan) });
+        label(ctx, "The plan: meet every Monday and Thursday", X0, PLAN_Y - 22, { alpha: sm(0, 0.3, S.plan) });
         MEET.forEach((d, i) => {
           const p = sm(i / MEET.length * 0.75, i / MEET.length * 0.75 + 0.25, S.plan);
           if (p <= 0) return;
@@ -2410,58 +3161,51 @@
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(dx(d), PLAN_Y);
-          ctx.lineTo(dx(d), PLAN_Y + 34 * p);
+          ctx.lineTo(dx(d), PLAN_Y + 18 * p);
           ctx.stroke();
         });
       }
       if (S.sweep > 0) {
-        let n = 0;
         ctx.fillStyle = INK;
-        for (const b of BLOCKS) {
-          if (b.at > S.sweep) continue;
-          n++;
-          const p = clamp((S.sweep - b.at) / 0.03, 0, 1), e = ease.expoOut(p);
-          ctx.globalAlpha = 0.25 + 0.75 * p;
-          ctx.fillRect(b.x, b.y - (1 - e) * 22, BL, BL);
+        for (let i = 0; i < n; i++) {
+          const b = BLOCKS[i], p = clamp((S.sweep - b.at) / 0.02, 0, 1), e = ease.expoOut(p);
+          ctx.globalAlpha = 0.3 + 0.7 * p;
+          ctx.fillRect(b.x, b.y - (1 - e) * 26, BL, BL);
         }
         ctx.globalAlpha = 1;
-        zone(ctx, X0, BASE - 500, X1 - X0, 500, "commits");
-        if (S.sweep < 1) {
+        zone(ctx, X0, BASE2 - 210, X1 - X0, 210, "commits");
+        if (S.sweep < 1 && S.num > 0.5) {
           const x = lerp(X0, X1, S.sweep);
-          ctx.strokeStyle = rgba(INK, 0.5);
+          ctx.strokeStyle = rgba(INK, 0.55);
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(x + 0.5, PLAN_Y + 44);
-          ctx.lineTo(x + 0.5, BASE);
+          ctx.moveTo(x + 0.5, PLAN_Y + 26);
+          ctx.lineTo(x + 0.5, BASE2);
           ctx.stroke();
         }
-        ctx.save();
-        ctx.font = '500 34px "JetBrains Mono"';
-        ctx.fillStyle = INK;
-        ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        const tail = S.prs > 0.5 ? ", 31 pull requests" : "";
-        ft(ctx, `${S.sweep >= 1 ? TOTAL : n} commits${tail}`, X1, PLAN_Y - 38);
-        ctx.restore();
+        if (S.num > 3e-3) {
+          ctx.save();
+          ctx.globalAlpha *= S.num;
+          ctx.font = '500 34px "JetBrains Mono"';
+          ctx.fillStyle = INK;
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ft(ctx, `${n} commits${S.prs > 0.5 ? `, ${MERGED} pull requests merged` : ""}`, X1, PLAN_Y - 22);
+          ctx.restore();
+        }
       }
-      MILES.forEach((m, i) => {
-        const p = sm(i * 0.15, i * 0.15 + 0.4, S.miles);
-        if (p <= 0) return;
-        const x = dx(m.d), y = BASE + 92 + m.row * 54;
+      if (S.prs > 3e-3) PRS.forEach((p, i) => {
+        const a = sm(i / PRS.length * 0.7, i / PRS.length * 0.7 + 0.3, S.prs);
+        if (a <= 0) return;
+        const x = dx(p.d), y = BASE2 + 0.5, s = 5 * a;
         ctx.save();
-        ctx.globalAlpha *= p;
-        ctx.strokeStyle = rgba(INK, 0.5);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x + 0.5, BASE + 6);
-        ctx.lineTo(x + 0.5, y - 18);
-        ctx.stroke();
-        const flip = m.row === 1;
-        ctx.font = "400 28px Geist";
-        ctx.fillStyle = CHAR;
-        ctx.textAlign = flip ? "right" : "left";
-        ctx.textBaseline = "middle";
-        ft(ctx, m.t, x + (flip ? -12 : 12), y);
+        ctx.translate(x, y);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = PAPER;
+        ctx.fillRect(-s, -s, 2 * s, 2 * s);
+        ctx.strokeStyle = rgba(INK, a);
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(-s, -s, 2 * s, 2 * s);
         ctx.restore();
       });
     }
@@ -2469,335 +3213,418 @@
     function set(n) {
       tw.clear();
       timers = [];
-      Object.assign(S, { in: 1, plan: 1, sweep: +(n >= 1), miles: +(n >= 2), prs: +(n >= 2) });
+      Object.assign(S, { in: 1, plan: 1, sweep: n >= 1 ? 1 : WEEK1, num: +(n >= 1), prs: +(n >= 2), list: +(n >= 2) });
+      S.row = SHOW.map(() => +(n >= 2));
+      scroll = n >= 1 ? 0 : CM.h - VIEW;
+      lastN = count(S.sweep);
+    }
+    function begin(step) {
+      set(step);
+      if (step === 0) {
+        S.in = 0;
+        S.plan = 0;
+        S.sweep = 0;
+        lastN = 0;
+        tw.to(S, { in: 1 }, 0.9, ease.linear);
+        later(500, () => tw.to(S, { sweep: WEEK1 }, 1.8, ease.linear));
+        later(900, () => tw.to(S, { plan: 1 }, 2.2, ease.linear));
+      }
     }
     return {
       enter(step) {
         resize();
-        set(step);
-        if (step === 0) {
-          S.in = 0;
-          S.plan = 0;
-          tw.to(S, { in: 1 }, 0.9, ease.linear);
-          later(500, () => tw.to(S, { plan: 1 }, 2.2, ease.linear));
-        }
+        cur = step;
+        entered = true;
+        if (have) begin(step);
         loop.start();
       },
       step(n, dir) {
+        cur = n;
+        if (!have) return;
         if (dir < 0) return set(n);
         if (n === 1) {
           S.plan = 1;
-          tw.to(S, { sweep: 1 }, 6.5, ease.linear);
+          S.sweep = WEEK1;
+          tw.to(S, { num: 1 }, 0.4, ease.linear);
+          tw.to(S, { sweep: 1 }, 7.5, (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
         }
         if (n === 2) {
-          tw.to(S, { miles: 1 }, 1.6, ease.linear);
-          later(900, () => tw.to(S, { prs: 1 }, 0.3, ease.linear));
+          S.sweep = 1;
+          tw.to(S, { list: 1 }, 0.5, ease.linear);
+          tw.to(S, { prs: 1 }, 2.2, ease.linear);
+          SHOW.forEach((_, i) => later(450 + i * 260, () => {
+            tw.to(S.row, { [i]: 1 }, 0.5, ease.linear);
+            sfx.tick(0.8, 1.2);
+          }));
         }
       },
       leave() {
         timers = [];
+        entered = false;
         loop.stop();
       },
       replay() {
-        this.enter(0);
+        if (have) begin(0);
       }
     };
   }
 
   // js/anim/struggles.js
-  var NAMES2 = ["Memory", "The database", "One codebase"];
-  var bounce = (t) => {
-    const n = 7.5625, d = 2.75;
-    if (t < 1 / d) return n * t * t;
-    if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
-    if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
-    return n * (t -= 2.625 / d) * t + 0.984375;
-  };
-  var G = 800;
-  var side = (mb) => 8.6 * Math.sqrt(mb);
-  var RB = { x: 330, s: side(512) };
-  var HS = side(1741);
-  var AB = { x: 1070, s: side(4096) };
-  var M0 = { bx: 870, by: G - 5, rot: 0 };
-  var M1 = { bx: RB.x + RB.s / 2 + 56, by: G - RB.s, rot: 0.075 };
-  var M2 = { bx: AB.x + AB.s / 2, by: G - 5, rot: 0 };
-  var SV = { x: 250, y: 300, w: 580, h: 440 };
-  var NE = { x: 1090, y: 300, w: 580, h: 440 };
-  var ROWS = [["madhav", "Ode to Joy", "14 reps"], ["ava", "Minuet in G", "9 reps"], ["robert", "Ode to Joy", "6 reps"], ["zachary", "F\xFCr Elise", "11 reps"]];
-  var MY = 680;
-  var MX0 = 230;
-  var MX1 = 1690;
-  var HIT = 1290;
-  var PRS = Array.from({ length: 8 }, (_, i) => 400 + i * 150);
+  var NAMES = ["Memory", "The database", "Merges"];
+  var X02 = 140;
+  var WW = 1640;
+  var Y = real_default.yaml;
+  var KY = WW / Y.w;
+  var LINE = (i) => Y.lines[i][1];
+  var CODE = { y0: LINE(16) - 6, y1: LINE(21) - 1 };
+  var AP = real_default.apppy;
+  var KA = WW / AP.w;
+  var G = 962;
+  var side = (mb) => 6 * Math.sqrt(mb);
+  var SQ = { free: side(512), homr: side(1741), az: side(4096) };
+  var AZX = 520;
+  var MERGES = ["6301cf5", "2a8908a", "fd6a157", "a75baa1", "e565f7a", "dfc413b", "baab816", "3af8830", "f7618ef"].filter((s) => real_default.crows[s]);
+  var PILE = [[0, 0, -1.6], [34, 60, 1.2], [-12, 124, -0.6], [46, 184, 2.1], [8, 246, -2.3], [58, 308, 0.9], [-6, 370, -1.1], [38, 430, 1.8], [14, 492, -0.4]];
+  var NOV11 = Object.entries(real_default.prs).filter(([, p]) => p.at >= "2026-11-11T05:00" && p.at < "2026-11-12T05:00").map(([n]) => +n).sort((a, b) => a - b);
+  var ROWS2 = ["Users", "Pieces", "Sessions"];
+  var FILES4 = [
+    "gh/render-yaml.png",
+    "gh/render-yaml-head.png",
+    "gh/app-py.png",
+    "gh/c-c4a7081.png",
+    "azure/name.png",
+    "azure/containers.png",
+    "azure/replicas-chart.png",
+    ...MERGES.map((s) => `gh/c-${s}.png`),
+    ...NOV11.map((n) => `gh/pr-${n}.png`)
+  ];
   function struggles(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
+    let have = false, cur = 0, entered = false;
     const S = {
       in: 0,
-      sc: [1, 0, 0],
-      done: [0, 0, 0],
-      m: { ...M0, a: 1, no: 0, az: 0, sleep: 0 },
-      d: { rows: 1, wipe: -1, spin: 0, no: 0, neon: 0, nrow: [0, 0, 0, 0], link: 0, wipe2: -1 },
-      t: { a: 0, b: 0, hit: 0, fade: 0, pr: PRS.map(() => 0), ok: PRS.map(() => 0), n: 0 }
+      sc: 0,
+      a: [0, 0, 0],
+      // which scene, and each scene's strength
+      m: { win: 0, hl: 0, at: 18, sq: 0, blk: 0, bx: 0, by: 0, rot: 0, az: 0, into: 0, pg: 0, chart: 0, sleep: 0 },
+      d: { win: 0, box: 0, rows: [1, 1, 1], sweep: -1, neon: 0, nrow: [0, 0, 0], link: 0, sweep2: -1, row: 0 },
+      g: { l: MERGES.map(() => 0), r: NOV11.map(() => 0), lab: 0, lab2: 0 }
     };
     const tw = new Tweens();
     let T = 0, timers = [];
     const later = (ms, fn) => timers.push({ at: T + ms / 1e3, fn });
+    loaded(FILES4).then(() => {
+      have = true;
+      if (entered) begin(cur);
+    });
     function tracker() {
-      let x = 1780;
       ctx.save();
       ctx.globalAlpha *= S.in;
-      for (let i = 2; i >= 0; i--) {
-        const on = S.sc[i], str = NAMES2[i].toUpperCase();
-        ctx.font = "500 20px Geist";
-        ctx.letterSpacing = "0.14em";
-        const w = ctx.measureText(str).width;
-        ctx.letterSpacing = "0px";
-        label(ctx, NAMES2[i], x - w, 112, { color: on > 0.5 ? INK : SOFT });
-        tick(ctx, x - w - 22, 111, 18, S.done[i], MUTED, 2);
-        x -= w + 78;
+      ctx.font = "500 20px Geist";
+      ctx.letterSpacing = "0.14em";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "right";
+      let x = 1780;
+      for (let i = NAMES.length - 1; i >= 0; i--) {
+        const s = NAMES[i].toUpperCase(), on = S.a[i];
+        ctx.fillStyle = on > 0.5 ? INK : SOFT;
+        ft(ctx, s, x, 112);
+        x -= ctx.measureText(s).width + 44;
       }
       ctx.restore();
     }
-    const under = (x, y, a, b, al) => {
+    function file(a, url, y) {
       ctx.save();
-      ctx.globalAlpha *= al;
+      ctx.globalAlpha *= a;
+      ctx.fillStyle = STONE;
+      rrect(ctx, X02, y, WW, 44, 8);
+      ctx.fill();
+      ctx.fillRect(X02, y + 22, WW, 22);
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(X02 + 24 + i * 19, y + 22, 5, 0, 7);
+        ctx.strokeStyle = rgba(INK, 0.4);
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.font = '400 20px "JetBrains Mono"';
+      ctx.fillStyle = MUTED;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.font = "500 34px Geist";
-      ctx.fillStyle = INK;
-      ft(ctx, a, x, y);
-      ctx.font = '400 24px "JetBrains Mono"';
-      ctx.fillStyle = MUTED;
-      ft(ctx, b, x, y + 40);
+      ft(ctx, url, X02 + 96, y + 23, { on: "file" });
       ctx.restore();
-    };
-    function memory(A) {
-      const m = S.m;
+    }
+    function frameBox(y, h, a) {
       ctx.save();
-      ctx.globalAlpha *= A;
+      ctx.globalAlpha *= a;
       ctx.strokeStyle = rgba(INK, 0.3);
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(140, G + 0.5);
-      ctx.lineTo(1780, G + 0.5);
+      rrect(ctx, X02 + 0.5, y + 0.5, WW - 1, h - 1, 8);
       ctx.stroke();
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(RB.x, G - RB.s, RB.s, RB.s);
-      zone(ctx, RB.x, G - RB.s, RB.s, RB.s, "render");
-      under(RB.x, G + 52, "Render, free tier", "512 MB", 1);
-      cross(ctx, RB.x + 300, G + 52, 26, m.no * (1 - m.az), MUTED, 3);
-      if (m.az > 3e-3) {
-        const p = ease.cubicInOut(m.az), per = AB.s * 4, len = per * p;
-        ctx.save();
-        ctx.setLineDash([len, per]);
-        ctx.strokeRect(AB.x, G - AB.s, AB.s, AB.s);
-        ctx.restore();
-        under(AB.x, G + 52, "Azure", "4 GB", sm(0.5, 1, m.az));
-        ctx.save();
-        ctx.globalAlpha *= m.sleep;
-        ctx.font = '400 24px "JetBrains Mono"';
-        ctx.fillStyle = MUTED;
-        ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        ft(ctx, "asleep until someone uploads", AB.x + AB.s, G + 52);
-        ctx.restore();
-      }
-      if (m.a > 3e-3) {
-        ctx.save();
-        ctx.globalAlpha *= m.a;
-        ctx.translate(m.bx, m.by);
-        ctx.rotate(m.rot);
-        const f = 1 - 0.8 * m.sleep;
-        ctx.fillStyle = rgba(INK, 0.94 * f);
-        ctx.fillRect(-HS / 2, -HS, HS, HS);
-        if (m.sleep > 3e-3) {
-          ctx.strokeStyle = rgba(INK, 0.9 * m.sleep);
-          ctx.lineWidth = 2;
-          ctx.strokeRect(-HS / 2 + 1, -HS + 1, HS - 2, HS - 2);
-        }
-        zone(ctx, -HS / 2, -HS, HS, HS, "homr");
-        const ink = m.sleep > 0.5 ? INK : PAPER;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = ink;
-        ctx.font = '600 68px "Bricolage Grotesque"';
-        ctx.letterSpacing = "-0.02em";
-        ft(ctx, "homr", 0, -HS / 2 - 14, { on: "homr" });
-        ctx.letterSpacing = "0px";
-        ctx.font = '500 30px "JetBrains Mono"';
-        ft(ctx, "1.7 GB", 0, -HS / 2 + 46, { on: "homr" });
-        ctx.restore();
-      }
-      ctx.font = "300 20px Geist";
-      ctx.fillStyle = SOFT;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ft(ctx, "Squares are drawn to scale by area.", 140, 990);
       ctx.restore();
+      zone(ctx, X02, y, WW, h, "file");
     }
-    function table(B, vis, sweepX) {
-      ROWS.forEach((r, i) => {
-        const a = vis(i);
+    function memory(A3) {
+      const m = S.m;
+      if (A3 <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= A3;
+      const y = 150 + (1 - m.win) * 16, hh = Y.head[1] * KY, ch = (CODE.y1 - CODE.y0) * KY;
+      if (m.win > 3e-3) {
+        file(m.win, "github.com/kava117/The-Nice-Plates/blob/main/render.yaml", y);
+        ctx.save();
+        ctx.globalAlpha *= m.win;
+        put(ctx, pic("gh/render-yaml-head.png"), X02, y + 44, WW, hh);
+        put(ctx, pic("gh/render-yaml.png"), 0, CODE.y0 * 2, Y.w * 2, (CODE.y1 - CODE.y0) * 2, X02, y + 44 + hh, WW, ch);
+        if (m.hl > 3e-3) {
+          const ly = y + 44 + hh + (LINE(m.at) - CODE.y0) * KY, lh = 20 * KY, top = y + 44 + hh;
+          ctx.fillStyle = `rgba(10,10,11,${0.62 * m.hl})`;
+          ctx.fillRect(X02, top, WW, ly - top);
+          ctx.fillRect(X02, ly + lh, WW, top + ch - ly - lh);
+          ctx.fillStyle = rgba(INK, m.hl);
+          ctx.fillRect(X02, ly, 5, lh);
+        }
+        ctx.restore();
+        frameBox(y, 44 + hh + ch, m.win);
+      }
+      const sq = (x, s, a, name, sub) => {
         if (a <= 3e-3) return;
-        const y = B.y + 78 + i * 88;
         ctx.save();
         ctx.globalAlpha *= a;
-        if (sweepX != null) {
-          ctx.beginPath();
-          ctx.rect(sweepX, B.y, B.x + B.w - sweepX, B.h);
-          ctx.clip();
-        }
-        ctx.fillStyle = rgba(INK, 0.07);
-        ctx.fillRect(B.x + 30, y - 32, B.w - 60, 64);
-        ctx.textBaseline = "middle";
-        ctx.font = '500 25px "JetBrains Mono"';
-        ctx.fillStyle = INK;
+        ctx.strokeStyle = rgba(INK, 0.6);
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(x + 0.5, G - s * ease.expoOut(a) + 0.5, s, s * ease.expoOut(a));
         ctx.textAlign = "left";
-        ft(ctx, r[0], B.x + 52, y + 1, { on: "box" });
-        ctx.fillStyle = CHAR;
-        ft(ctx, r[1], B.x + 196, y + 1, { on: "box" });
+        ctx.textBaseline = "middle";
+        ctx.font = '500 24px "JetBrains Mono"';
+        ctx.fillStyle = INK;
+        ft(ctx, name, x, G + 30);
+        ctx.font = "400 22px Geist";
         ctx.fillStyle = MUTED;
+        ft(ctx, sub, x + ctx.measureText(name).width * 1.12 + 16, G + 31);
+        ctx.restore();
+      };
+      sq(X02, SQ.free, m.sq, "512 MB", "Render, free");
+      sq(AZX, SQ.az, m.az, "4 GB", "Azure");
+      if (m.blk > 3e-3) {
+        const s = SQ.homr, x0 = X02 + SQ.free + 70, bx = lerp(lerp(x0, X02 + 16, m.bx), AZX + 14, m.into), by = lerp(lerp(G - s, G - SQ.free - s + 4, m.by), G - s - 14, m.into);
+        ctx.save();
+        ctx.globalAlpha *= m.blk * lerp(1, 0.5, m.sleep);
+        ctx.translate(bx + s / 2, by + s);
+        ctx.rotate(m.rot * (1 - m.into));
+        ctx.translate(-s / 2, -s);
+        ctx.fillStyle = INK;
+        ctx.fillRect(0, 0, s, s);
+        ctx.fillStyle = PAPER;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+        ctx.font = `500 44px ${DISPLAY}`;
+        ft(ctx, "homr", 22, 58, { on: "homr" });
+        ctx.font = '500 24px "JetBrains Mono"';
+        ft(ctx, "up to 1.7 GB", 22, 98, { on: "homr" });
+        if (m.sleep > 3e-3) {
+          ctx.globalAlpha *= m.sleep;
+          ctx.font = "400 22px Geist";
+          ft(ctx, "asleep until an upload", 22, s - 26, { on: "homr" });
+        }
+        ctx.restore();
+        zone(ctx, bx, by, s, s, "homr");
+      }
+      const px = 1040, pw = 740;
+      if (m.pg > 3e-3) {
+        const nh = 58, chh = pw * 236 / 1568;
+        ctx.save();
+        ctx.globalAlpha *= m.pg;
+        ctx.translate((1 - ease.expoOut(m.pg)) * 60, 0);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(px, 500, pw, nh + chh);
+        put(ctx, pic("azure/name.png"), 0, 0, 1e3, 122, px + 6, 502, 440, 440 * 122 / 1e3);
+        put(ctx, pic("azure/containers.png"), px, 500 + nh, pw, chh);
+        ctx.strokeStyle = rgba(INK, 0.3);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, 500.5, pw - 1, nh + chh - 1);
+        zone(ctx, px, 500, pw, nh + chh, "azure");
+        ctx.restore();
+      }
+      if (m.chart > 3e-3) {
+        const y0 = 690, hgt = pw * 651 / 1568, w = pw * m.chart;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(px, y0, w, hgt);
+        ctx.clip();
+        put(ctx, pic("azure/replicas-chart.png"), px, y0, pw, hgt);
+        ctx.restore();
+        ctx.strokeStyle = rgba(INK, 0.3);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, y0 + 0.5, w - 1, hgt - 1);
+        zone(ctx, px, y0, pw, hgt, "chart");
+      }
+      if (m.sq > 0.5) {
+        ctx.save();
+        ctx.globalAlpha *= sm(0.5, 1, m.sq) * (1 - m.pg);
+        ctx.font = "300 20px Geist";
+        ctx.fillStyle = SOFT;
         ctx.textAlign = "right";
-        ft(ctx, r[2], B.x + B.w - 52, y + 1, { on: "box" });
+        ctx.textBaseline = "middle";
+        ft(ctx, "Squares are to scale by area.", 1780, G + 31);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    function database(A3) {
+      const d = S.d;
+      if (A3 <= 3e-3) return;
+      ctx.save();
+      ctx.globalAlpha *= A3;
+      const y = 150 + (1 - d.win) * 16, ch = AP.h * KA;
+      if (d.win > 3e-3) {
+        file(d.win, "github.com/kava117/The-Nice-Plates/blob/main/app.py", y);
+        ctx.save();
+        ctx.globalAlpha *= d.win;
+        put(ctx, pic("gh/app-py.png"), X02, y + 44, WW, ch);
+        ctx.restore();
+        frameBox(y, 44 + ch, d.win);
+      }
+      const BX = { x: X02, y: 470, w: 620, h: 372 }, NX = { x: 1160, y: 470, w: 620, h: 372 };
+      const box2 = (b, a, title, sub, zn) => {
+        if (a <= 3e-3) return;
+        ctx.save();
+        ctx.globalAlpha *= a;
+        rrect(ctx, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 12);
+        ctx.strokeStyle = rgba(INK, 0.5);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+        ctx.font = `500 38px ${DISPLAY}`;
+        ctx.fillStyle = INK;
+        ft(ctx, title, b.x + 30, b.y + 62, { on: zn });
+        ctx.font = "400 22px Geist";
+        ctx.fillStyle = MUTED;
+        ft(ctx, sub, b.x + 30, b.y + 96, { on: zn });
+        ctx.restore();
+      };
+      const rows = (b, vals, cut) => vals.forEach((v, i) => {
+        const ry = b.y + 136 + i * 74, x = b.x + 30, w = b.w - 60;
+        ctx.save();
+        ctx.setLineDash([6, 7]);
+        ctx.strokeStyle = rgba(INK, 0.22);
+        ctx.lineWidth = 1;
+        rrect(ctx, x + 0.5, ry + 0.5, w - 1, 56, 8);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (v > 3e-3) {
+          ctx.globalAlpha *= v;
+          if (cut != null) {
+            ctx.beginPath();
+            ctx.rect(cut, b.y, b.x + b.w - cut, b.h);
+            ctx.clip();
+          }
+          rrect(ctx, x, ry, w, 57, 8);
+          ctx.fillStyle = INK;
+          ctx.fill();
+          ctx.font = '500 24px "JetBrains Mono"';
+          ctx.fillStyle = PAPER;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ft(ctx, ROWS2[i], x + 22, ry + 29, { on: b.w && b.x < 600 ? "disk" : "neon" });
+        }
         ctx.restore();
       });
-    }
-    function database(A) {
-      const d = S.d;
-      ctx.save();
-      ctx.globalAlpha *= A;
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.5;
-      rrect(ctx, SV.x, SV.y, SV.w, SV.h, 14);
-      ctx.stroke();
-      zone(ctx, SV.x, SV.y, SV.w, SV.h, "box");
-      under(SV.x, SV.y + SV.h + 52, "Render", "the server's own disk", 1);
-      cross(ctx, SV.x + SV.w - 20, SV.y + SV.h + 52, 26, d.no * (1 - d.neon), MUTED, 3);
-      const sweeping = d.wipe >= 0 && d.wipe <= 1, sx = SV.x + SV.w * clamp(d.wipe, 0, 1);
-      table(SV, () => d.rows, sweeping ? sx : null);
-      [[d.wipe, 1], [d.wipe2, 1]].forEach(([p]) => {
+      const sweep = (b, p) => {
         if (p < 0 || p > 1) return;
-        const x = SV.x + SV.w * p;
+        const x = b.x + b.w * p;
+        ctx.save();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x, b.y - 26);
+        ctx.lineTo(x, b.y + b.h + 26);
+        ctx.stroke();
+        ctx.font = '500 22px "JetBrains Mono"';
         ctx.fillStyle = INK;
-        ctx.fillRect(x - 2, SV.y - 16, 4, SV.h + 32);
-      });
-      ctx.save();
-      ctx.translate(SV.x + 34, SV.y - 56);
-      ctx.rotate(d.spin * Math.PI * 2);
-      icon(ctx, "arrows-clockwise", 0, 0, 56, INK, sm(0, 0.06, d.spin + (d.no > 0 ? 1 : 0)));
-      ctx.restore();
-      ctx.save();
-      ctx.globalAlpha *= sm(0, 0.06, d.spin + (d.no > 0 ? 1 : 0));
-      ctx.font = '400 26px "JetBrains Mono"';
-      ctx.fillStyle = CHAR;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ft(ctx, "redeploy", SV.x + 76, SV.y - 55);
-      ctx.restore();
+        ctx.textAlign = p > 0.8 ? "right" : "left";
+        ctx.textBaseline = "middle";
+        ft(ctx, "deploy", x + (p > 0.8 ? -14 : 14), b.y - 16);
+        ctx.restore();
+      };
+      box2(BX, d.box, "Render\u2019s disk", "SQLite, a file on the server", "disk");
+      if (d.box > 3e-3) {
+        ctx.save();
+        ctx.globalAlpha *= d.box;
+        rows(BX, d.rows, d.sweep >= 0 && d.sweep <= 1 ? BX.x + BX.w * d.sweep : null);
+        ctx.restore();
+        zone(ctx, BX.x, BX.y, BX.w, BX.h, "disk");
+      }
+      sweep(BX, d.sweep);
+      sweep(BX, d.sweep2);
+      box2(NX, d.neon, "Postgres on Neon", "off the server", "neon");
       if (d.neon > 3e-3) {
         ctx.save();
         ctx.globalAlpha *= d.neon;
-        ctx.translate((1 - ease.expoOut(d.neon)) * 50, 0);
-        rrect(ctx, NE.x, NE.y, NE.w, NE.h, 14);
-        ctx.stroke();
-        zone(ctx, NE.x, NE.y, NE.w, NE.h, "box");
-        under(NE.x, NE.y + NE.h + 52, "Neon", "Postgres, off the server", 1);
-        icon(ctx, "database", NE.x + 34, NE.y - 56, 56, INK);
-        table(NE, (i) => d.nrow[i], null);
+        rows(NX, d.nrow, null);
         ctx.restore();
+        zone(ctx, NX.x, NX.y, NX.w, NX.h, "neon");
+      }
+      if (d.link > 3e-3) {
+        const ly = BX.y + BX.h / 2;
+        ctx.save();
         ctx.strokeStyle = rgba(INK, 0.6);
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(SV.x + SV.w + 14, SV.y + SV.h / 2);
-        ctx.lineTo(lerp(SV.x + SV.w + 14, NE.x - 14, ease.cubicInOut(d.link)), SV.y + SV.h / 2);
+        ctx.moveTo(BX.x + BX.w, ly);
+        ctx.lineTo(lerp(BX.x + BX.w, NX.x, d.link), ly);
         ctx.stroke();
+        ctx.restore();
+      }
+      if (d.row > 3e-3) {
+        const c = real_default.crows.c4a7081, w = 1e3, h = w * c.h / c.w, x = (W - w) / 2, y2 = 884 + (1 - d.row) * 14;
+        ctx.save();
+        ctx.globalAlpha *= d.row;
+        put(ctx, pic("gh/c-c4a7081.png"), x, y2, w, h);
+        ctx.strokeStyle = rgba(INK, 0.3);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y2 + 0.5, w - 1, h - 1);
+        ctx.restore();
+        zone(ctx, x, 884, w, h, "commit");
       }
       ctx.restore();
     }
-    const arc = (x0, x1, h, p, round) => {
-      ctx.beginPath();
-      const N = 48, up = 0.18;
-      for (let k = 0; k <= N * p; k++) {
-        const u = k / N, x = lerp(x0, x1, u);
-        const e = round ? Math.sin(Math.PI * u) : u < up ? sm(0, up, u) : u > 1 - up ? 1 - sm(1 - up, 1, u) : 1;
-        const y = MY - h * e;
-        k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-      }
-      ctx.stroke();
-    };
-    function team(A) {
-      const t = S.t;
+    function merges(A3) {
+      const g = S.g;
+      if (A3 <= 3e-3) return;
       ctx.save();
-      ctx.globalAlpha *= A;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(MX0, MY);
-      ctx.lineTo(MX1, MY);
-      ctx.stroke();
-      ctx.font = '400 26px "JetBrains Mono"';
-      ctx.fillStyle = MUTED;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ft(ctx, "main", MX0, MY + 44);
-      ctx.save();
-      ctx.globalAlpha *= 1 - t.fade;
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
-      if (t.a > 3e-3) arc(390, HIT, 300, t.a);
-      if (t.b > 3e-3) arc(560, HIT, 160, t.b);
-      [[390, 300, t.a, 5], [560, 160, t.b, 4]].forEach(([x0, h, p, n]) => {
-        for (let k = 0; k < n; k++) {
-          const u = 0.24 + k * (0.52 / (n - 1));
-          if (u > p) continue;
-          ctx.beginPath();
-          ctx.arc(lerp(x0, HIT, u), MY - h, 7, 0, 7);
-          ctx.fillStyle = INK;
-          ctx.fill();
-        }
+      ctx.globalAlpha *= A3;
+      label(ctx, "Merge commits, Oct 14 and 15", X02, 214, { alpha: g.lab });
+      const LW = 760;
+      MERGES.forEach((s, i) => {
+        const a = g.l[i];
+        if (a <= 3e-3) return;
+        const c = real_default.crows[s], h = LW * c.h / c.w, [dx2, dy, r] = PILE[i], drop = (1 - ease.expoOut(a)) * -90;
+        ctx.save();
+        ctx.globalAlpha *= Math.min(1, a * 2);
+        ctx.translate(X02 + 14 + dx2 + LW / 2, 276 + dy + drop + h / 2);
+        ctx.rotate(r * Math.PI / 180);
+        put(ctx, pic(`gh/c-${s}.png`), -LW / 2, -h / 2, LW, h);
+        ctx.strokeStyle = rgba(INK, 0.38);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-LW / 2 + 0.5, -h / 2 + 0.5, LW - 1, h - 1);
+        ctx.restore();
       });
-      if (t.hit > 3e-3) {
-        const k = 1 + 0.5 * (1 - ease.expoOut(t.hit));
+      if (g.l[0] > 3e-3) zone(ctx, X02, 262, LW + 80, 580, "pile");
+      label(ctx, `Nov 11: ${NOV11.length} pull requests merged`, 980, 214, { alpha: g.lab2 });
+      const RW22 = 800;
+      NOV11.slice(0, 11).forEach((n, i) => {
+        const a = g.r[i];
+        if (a <= 3e-3) return;
+        const p = real_default.prs[n], h = RW22 * p.h / p.w * 0.94, y = 262 + i * (h + 5);
         ctx.save();
-        ctx.translate(HIT, MY);
-        ctx.scale(k, k);
-        ctx.beginPath();
-        ctx.arc(0, 0, 46, 0, 7);
-        ctx.fillStyle = PAPER;
-        ctx.fill();
+        ctx.globalAlpha *= a;
+        ctx.translate((1 - ease.expoOut(a)) * 46, 0);
+        put(ctx, pic(`gh/pr-${n}.png`), 0, 0, 1600, p.h * 2, 980, y, RW22, h);
         ctx.restore();
-        cross(ctx, HIT, MY, 46 * k, t.hit, INK, 5);
-        ctx.save();
-        ctx.globalAlpha *= t.hit;
-        ctx.font = '400 26px "JetBrains Mono"';
-        ctx.fillStyle = CHAR;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ft(ctx, "both changed the same page", HIT + 70, MY - 52);
-        ctx.restore();
-      }
-      ctx.restore();
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
-      PRS.forEach((x, i) => {
-        const p = t.pr[i];
-        if (p <= 3e-3) return;
-        arc(x, x + 104, 78, p, true);
-        tick(ctx, x + 52, MY - 122, 30, t.ok[i], INK, 3.2);
       });
-      if (t.n > 3e-3) {
-        ctx.save();
-        ctx.globalAlpha *= t.n;
-        ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        ctx.font = '500 34px "JetBrains Mono"';
-        ctx.fillStyle = INK;
-        ft(ctx, "31 pull requests", MX1, MY + 44);
-        ctx.restore();
-      }
+      if (g.r[0] > 3e-3) zone(ctx, 980, 262, RW22, NOV11.length * 68, "prs");
       ctx.restore();
     }
     function draw(dt) {
@@ -2812,119 +3639,170 @@
       ctx.fillRect(0, 0, W, H);
       kicker(ctx, "What broke", S.in);
       tracker();
-      ctx.save();
-      ctx.globalAlpha *= S.in;
-      if (S.sc[0] > 3e-3) memory(S.sc[0]);
-      if (S.sc[1] > 3e-3) database(S.sc[1]);
-      if (S.sc[2] > 3e-3) team(S.sc[2]);
-      ctx.restore();
+      if (!have) return;
+      memory(S.a[0]);
+      database(S.a[1]);
+      merges(S.a[2]);
     }
     const loop = new Loop(draw);
+    const done = {
+      0: () => Object.assign(S.m, { win: 1, hl: 1, at: 20, sq: 1, blk: 1, bx: 1, by: 1, rot: 0, az: 1, into: 1, pg: 1, chart: 1, sleep: 1 }),
+      1: () => {
+        Object.assign(S.d, { win: 1, box: 1, sweep: -1, sweep2: -1, neon: 1, link: 1, row: 1 });
+        S.d.rows = [0, 0, 0];
+        S.d.nrow = [1, 1, 1];
+      },
+      2: () => {
+        S.g.l = MERGES.map(() => 1);
+        S.g.r = NOV11.map(() => 1);
+        S.g.lab = 1;
+        S.g.lab2 = 1;
+      }
+    };
     function set(n) {
       tw.clear();
       timers = [];
-      const sc = n <= 2 ? 0 : n <= 4 ? 1 : 2;
       S.in = 1;
-      S.sc = [0, 1, 2].map((i) => +(i === sc));
-      S.done = [+(n >= 2), +(n >= 4), +(n >= 6)];
-      Object.assign(S.m, n >= 2 ? { ...M2, a: 1, no: 1, az: 1, sleep: 1 } : n === 1 ? { ...M1, a: 1, no: 1, az: 0, sleep: 0 } : { ...M0, a: 1, no: 0, az: 0, sleep: 0 });
-      Object.assign(S.d, { rows: n >= 3 ? 0 : 1, wipe: -1, wipe2: -1, spin: 0, no: +(n >= 3), neon: +(n >= 4), nrow: ROWS.map(() => +(n >= 4)), link: +(n >= 4) });
-      Object.assign(S.t, { a: +(n >= 5), b: +(n >= 5), hit: +(n >= 5), fade: +(n >= 6), pr: PRS.map(() => +(n >= 6)), ok: PRS.map(() => +(n >= 6)), n: +(n >= 6) });
+      S.a = [0, 0, 0];
+      S.a[n] = 1;
+      done[n]();
     }
-    function swap(to, then) {
-      tw.to(S.sc, { [to - 1]: 0 }, 0.4, ease.linear);
-      later(380, () => tw.to(S.sc, { [to]: 1 }, 0.6, ease.linear));
-      later(1150, then);
+    const play2 = {
+      0: () => {
+        const m = S.m;
+        Object.assign(m, { win: 0, hl: 0, at: 18, sq: 0, blk: 0, bx: 0, by: 0, rot: 0, az: 0, into: 0, pg: 0, chart: 0, sleep: 0 });
+        later(250, () => tw.to(m, { win: 1 }, 0.7));
+        later(1500, () => tw.to(m, { hl: 1 }, 0.6, ease.linear));
+        later(2600, () => tw.to(m, { sq: 1 }, 0.8, ease.linear));
+        later(3300, () => tw.to(m, { blk: 1 }, 0.5, ease.linear));
+        later(4300, () => {
+          tw.to(m, { bx: 1 }, 0.7, ease.cubicInOut);
+          tw.to(m, { by: 1 }, 0.7, ease.cubicInOut);
+        });
+        later(4980, () => {
+          sfx.thud(0.8);
+          tw.to(m, { rot: 0.11 }, 0.5);
+        });
+        later(9e3, () => {
+          m.hl = 0.35;
+          m.at = 20;
+          tw.to(m, { hl: 1 }, 0.5, ease.linear);
+        });
+        later(9500, () => tw.to(m, { az: 1 }, 0.8, ease.linear));
+        later(10200, () => {
+          tw.to(m, { into: 1 }, 1, ease.cubicInOut);
+          tw.to(m, { rot: 0 }, 0.6);
+          later(950, () => sfx.notes([62, 69], 0.1, 0.8));
+        });
+        later(11300, () => tw.to(m, { pg: 1 }, 0.8, ease.linear));
+        later(12100, () => {
+          tw.to(m, { chart: 1 }, 1.6, ease.cubicInOut);
+          sfx.sweep(1.5, 0.5);
+        });
+        later(13500, () => tw.to(m, { sleep: 1 }, 0.9, ease.linear));
+      },
+      1: () => {
+        const d = S.d;
+        Object.assign(d, { win: 0, box: 0, sweep: -1, neon: 0, link: 0, sweep2: -1, row: 0 });
+        d.rows = [1, 1, 1];
+        d.nrow = [0, 0, 0];
+        later(250, () => tw.to(d, { win: 1 }, 0.7));
+        later(1300, () => tw.to(d, { box: 1 }, 0.7, ease.linear));
+        later(3600, () => {
+          d.sweep = 0;
+          tw.to(d, { sweep: 1 }, 1.3, ease.cubicInOut, () => {
+            d.sweep = -1;
+            d.rows = [0, 0, 0];
+          });
+          sfx.sweep(1.3, 1, false);
+        });
+        later(9200, () => tw.to(d, { neon: 1 }, 0.7, ease.linear));
+        later(9700, () => tw.to(d, { link: 1 }, 0.6, ease.cubicInOut));
+        [0, 1, 2].forEach((i) => later(10100 + i * 220, () => {
+          tw.to(d.nrow, { [i]: 1 }, 0.4, ease.linear);
+          sfx.note([62, 66, 69][i], 0.7, 0.4);
+        }));
+        later(11100, () => tw.to(d, { row: 1 }, 0.7));
+        later(12200, () => {
+          d.sweep2 = 0;
+          tw.to(d, { sweep2: 1 }, 1.3, ease.cubicInOut, () => {
+            d.sweep2 = -1;
+          });
+          sfx.sweep(1.3, 0.6, false);
+        });
+      },
+      2: () => {
+        const g = S.g;
+        g.l = MERGES.map(() => 0);
+        g.r = NOV11.map(() => 0);
+        g.lab = 0;
+        g.lab2 = 0;
+        later(200, () => tw.to(g, { lab: 1 }, 0.5, ease.linear));
+        MERGES.forEach((_, i) => later(500 + i * 300, () => {
+          tw.to(g.l, { [i]: 1 }, 0.55, ease.linear);
+          later(330, () => sfx.knock(0.7));
+        }));
+        later(8600, () => tw.to(g, { lab2: 1 }, 0.5, ease.linear));
+        NOV11.forEach((_, i) => later(8900 + i * 190, () => {
+          tw.to(g.r, { [i]: 1 }, 0.5, ease.linear);
+          sfx.tick(0.8, 1.2);
+        }));
+      }
+    };
+    function go(n) {
+      const from = S.a.findIndex((v) => v > 0.5);
+      if (from >= 0 && from !== n) tw.to(S.a, { [from]: 0 }, 0.4, ease.linear);
+      S.a[n] = 0;
+      later(from >= 0 && from !== n ? 380 : 0, () => {
+        tw.to(S.a, { [n]: 1 }, 0.4, ease.linear);
+        play2[n]();
+      });
     }
-    function forward(n) {
-      const m = S.m, d = S.d, t = S.t;
-      if (n === 1) {
-        tw.to(m, { bx: M1.bx }, 1, ease.cubicInOut);
-        tw.to(m, { by: M1.by - 110 }, 0.5, ease.cubicInOut, () => tw.to(m, { by: M1.by }, 0.95, bounce));
-        later(560, () => tw.to(m, { rot: M1.rot }, 0.9));
-        later(1500, () => tw.to(m, { no: 1 }, 0.5, ease.linear));
-      }
-      if (n === 2) {
-        tw.to(m, { az: 1 }, 1, ease.linear);
-        later(700, () => {
-          tw.to(m, { bx: M2.bx, rot: 0 }, 1.3, ease.cubicInOut);
-          tw.to(m, { by: M1.by - 150 }, 0.6, ease.cubicInOut, () => tw.to(m, { by: M2.by }, 0.75, bounce));
-        });
-        later(2500, () => tw.to(m, { sleep: 1 }, 1, ease.linear));
-        later(2700, () => tw.to(S.done, { 0: 1 }, 0.6, ease.linear));
-      }
-      if (n === 3) swap(1, () => {
-        tw.to(d, { spin: 1 }, 1.5, ease.cubicInOut);
-        later(250, () => {
-          d.wipe = 0;
-          tw.to(d, { wipe: 1.02 }, 1.2, ease.cubicInOut, () => {
-            d.wipe = -1;
-            d.rows = 0;
-          });
-        });
-        later(1500, () => tw.to(d, { no: 1 }, 0.5, ease.linear));
-      });
-      if (n === 4) {
-        tw.to(d, { neon: 1 }, 0.9, ease.linear);
-        later(400, () => tw.to(d, { link: 1 }, 0.8, ease.linear));
-        ROWS.forEach((_, i) => later(700 + i * 130, () => tw.to(d.nrow, { [i]: 1 }, 0.5, ease.linear)));
-        later(1900, () => {
-          d.spin = 0;
-          tw.to(d, { spin: 1 }, 1.5, ease.cubicInOut);
-        });
-        later(2150, () => {
-          d.wipe2 = 0;
-          tw.to(d, { wipe2: 1.02 }, 1.2, ease.cubicInOut, () => {
-            d.wipe2 = -1;
-          });
-        });
-        later(3400, () => tw.to(S.done, { 1: 1 }, 0.6, ease.linear));
-      }
-      if (n === 5) swap(2, () => {
-        tw.to(t, { a: 1 }, 1.7, ease.cubicInOut);
-        later(250, () => tw.to(t, { b: 1 }, 1.45, ease.cubicInOut));
-        later(1700, () => tw.to(t, { hit: 1 }, 0.7));
-      });
-      if (n === 6) {
-        tw.to(t, { fade: 1 }, 0.6, ease.linear);
-        PRS.forEach((_, i) => {
-          later(450 + i * 210, () => tw.to(t.pr, { [i]: 1 }, 0.45, ease.cubicInOut));
-          later(450 + i * 210 + 380, () => tw.to(t.ok, { [i]: 1 }, 0.4, ease.linear));
-        });
-        later(2500, () => tw.to(t, { n: 1 }, 0.7, ease.linear));
-        later(2700, () => tw.to(S.done, { 2: 1 }, 0.6, ease.linear));
+    function begin(step) {
+      set(step);
+      if (step === 0) {
+        S.in = 0;
+        tw.to(S, { in: 1 }, 0.6, ease.linear);
+        play2[0]();
       }
     }
     return {
       enter(step) {
         resize();
-        set(step);
-        if (step === 0) {
-          S.in = 0;
-          tw.to(S, { in: 1 }, 0.9, ease.linear);
-        }
+        cur = step;
+        entered = true;
+        if (have) begin(step);
         loop.start();
       },
       step(n, dir) {
+        cur = n;
+        if (!have) return;
         if (dir < 0) return set(n);
-        forward(n);
+        go(n);
       },
       leave() {
         timers = [];
+        entered = false;
         loop.stop();
       },
       replay() {
-        this.enter(0);
+        if (have) {
+          tw.clear();
+          timers = [];
+          S.a = [0, 0, 0];
+          S.a[cur] = 1;
+          play2[cur]();
+        }
       }
     };
   }
 
   // js/anim/next.js
-  var NAMES3 = ["Guitar tab", "Phone", "A piano part that follows", "Classes"];
+  var NAMES2 = ["Guitar tab", "A piano part that follows", "Classes"];
   var K = 1640 / 900;
   var LX = 140 - 50 * K;
-  var UP2 = 46;
-  var UH2 = 124;
+  var UP = 46;
+  var UH = 124;
   var OPEN = [64, 59, 55, 50, 45, 40];
   var fretOf = (m) => {
     for (let s = 0; s < 6; s++) if (m >= OPEN[s]) return { s, f: m - OPEN[s] };
@@ -2932,7 +3810,6 @@
   };
   var TAB_Y = 650;
   var TAB_GAP = 31;
-  var PH = { x: 760, y: 150, w: 400, h: 800, r: 54 };
   var LAG = [0, 0, 0, 0, 12, 30, 52, 78, 100, 116, 126, 128, 104, 70, 24];
   var CHORDS = ["D", "D", "A", "A", "D", "D", "A", "D"];
   var TONES = { D: [1, 3, 4], A: [0, 2, 4] };
@@ -2941,9 +3818,10 @@
   var CLASS = [["Maya", [0, 1, 1, 1, 1]], ["Leo", [0, 0, 1, 1, 1, 1]], ["Sam", [0, 1, 0, 1]], ["Priya", [1, 1, 1]], ["Noah", [0, 0]]];
   function next(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
-    const shot = photo("app-phone-practice.png");
     let live = null, notes = [], bars = [];
-    const S = { in: 0, sc: [1, 0, 0, 0], tab: 0, drop: 0, shrink: 0, phone: 0, you: 0, follow: 0, card: 0, rows: CLASS.map(() => 0), dots: 0 };
+    const S = { in: 0, sc: [1, 0, 0], tab: 0, drop: 0, you: 0, follow: 0, card: 0, rows: CLASS.map(() => 0), dots: 0 };
+    let stop = () => {
+    };
     const tw = new Tweens();
     let T = 0, timers = [];
     const later = (ms, fn) => timers.push({ at: T + ms / 1e3, fn });
@@ -2957,32 +3835,26 @@
       let x = 1780;
       ctx.save();
       ctx.globalAlpha *= S.in;
-      for (let i = 3; i >= 0; i--) {
-        const str = NAMES3[i].toUpperCase();
+      for (let i = NAMES2.length - 1; i >= 0; i--) {
+        const str = NAMES2[i].toUpperCase();
         ctx.font = "500 20px Geist";
         ctx.letterSpacing = "0.14em";
         const w = ctx.measureText(str).width;
         ctx.letterSpacing = "0px";
-        label(ctx, NAMES3[i], x - w, 112, { color: S.sc[i] > 0.5 ? INK : SOFT });
+        label(ctx, NAMES2[i], x - w, 112, { color: S.sc[i] > 0.5 ? INK : SOFT });
         x -= w + 56;
       }
       ctx.restore();
     }
     function line(sysK, x, y, k) {
       const sy = live.sys[sysK];
-      ctx.drawImage(live.img, 0, (sy.top - UP2) * RS, live.w * RS, UH2 * RS, x, y - UP2 * k, live.w * k, UH2 * k);
+      ctx.drawImage(live.img, 0, (sy.top - UP) * RS, live.w * RS, UH * RS, x, y - UP * k, live.w * k, UH * k);
       zone(ctx, x + 50 * k, y - 8 * k, 900 * k, 56 * k, "staff");
     }
-    function tabs(A) {
+    function tabs(A3) {
       const Y0 = 380;
       ctx.save();
-      ctx.globalAlpha *= A;
-      if (S.shrink > 3e-3) {
-        const e = ease.cubicInOut(S.shrink), k = lerp(1, 0.2, e);
-        ctx.translate(lerp(0, PH.x + PH.w / 2 - 960 * 0.2, e), lerp(0, PH.y + PH.h / 2 - 580 * 0.2, e));
-        ctx.scale(k, k);
-        ctx.globalAlpha *= 1 - sm(0.55, 1, S.shrink);
-      }
+      ctx.globalAlpha *= A3;
       line(0, LX, Y0, K);
       if (S.tab > 3e-3) {
         const w = 1640 * ease.cubicInOut(S.tab);
@@ -3043,33 +3915,10 @@
       });
       ctx.restore();
     }
-    function phone(A) {
-      ctx.save();
-      ctx.globalAlpha *= A * S.phone;
-      ctx.translate(0, (1 - ease.expoOut(S.phone)) * 40);
-      rrect(ctx, PH.x, PH.y, PH.w, PH.h, PH.r);
-      ctx.fillStyle = "#000";
-      ctx.fill();
-      if (ready(shot)) {
-        const pad = 12;
-        ctx.save();
-        rrect(ctx, PH.x + pad, PH.y + pad, PH.w - pad * 2, PH.h - pad * 2, PH.r - pad);
-        ctx.clip();
-        const sw = PH.w - pad * 2, sh = PH.h - pad * 2, s = sw / shot.naturalWidth;
-        ctx.drawImage(shot, 0, 0, shot.naturalWidth, sh / s, PH.x + pad, PH.y + pad, sw, sh);
-        ctx.restore();
-      }
-      rrect(ctx, PH.x, PH.y, PH.w, PH.h, PH.r);
-      ctx.strokeStyle = rgba(INK, 0.75);
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      zone(ctx, PH.x, PH.y, PH.w, PH.h, "phone");
-      ctx.restore();
-    }
-    function follow(A) {
+    function follow(A3) {
       const Y0 = 300, YL = 486, lagOf = (i) => LAG[i];
       ctx.save();
-      ctx.globalAlpha *= A;
+      ctx.globalAlpha *= A3;
       line(0, LX, Y0, K);
       label(ctx, "You", 140, YL, { color: ACCENT });
       label(ctx, "Piano", 140, ROLL_Y + 2 * ROLL_GAP);
@@ -3139,10 +3988,10 @@
       });
       ctx.restore();
     }
-    function klass(A) {
+    function klass(A3) {
       const CX = 140, CW = 800, kk = CW / 900, CY = 500;
       ctx.save();
-      ctx.globalAlpha *= A;
+      ctx.globalAlpha *= A3;
       ctx.save();
       ctx.globalAlpha *= S.card;
       ctx.translate((1 - ease.expoOut(S.card)) * -40, 0);
@@ -3170,11 +4019,11 @@
         ctx.globalAlpha *= a;
         ctx.strokeStyle = rgba(INK, 0.5);
         ctx.lineWidth = 1.2;
-        const p = ease.cubicInOut(a), x0 = CX + CW + 14, y0 = CY + 26, N = 30;
+        const p = ease.cubicInOut(a), x0 = CX + CW + 14, y0 = CY + 26, N2 = 30;
         ctx.beginPath();
         ctx.moveTo(x0, y0);
-        for (let k = 1; k <= N * p; k++) {
-          const u = k / N, mx = (x0 + x - 30) / 2;
+        for (let k = 1; k <= N2 * p; k++) {
+          const u = k / N2, mx = (x0 + x - 30) / 2;
           ctx.lineTo((1 - u) ** 3 * x0 + 3 * (1 - u) ** 2 * u * mx + 3 * (1 - u) * u * u * mx + u ** 3 * (x - 30), (1 - u) ** 3 * y0 + 3 * (1 - u) ** 2 * u * y0 + 3 * (1 - u) * u * u * y + u ** 3 * y);
         }
         ctx.stroke();
@@ -3225,17 +4074,17 @@
       ctx.save();
       ctx.globalAlpha *= S.in;
       if (S.sc[0] > 3e-3) tabs(S.sc[0]);
-      if (S.sc[1] > 3e-3) phone(S.sc[1]);
-      if (S.sc[2] > 3e-3) follow(S.sc[2]);
-      if (S.sc[3] > 3e-3) klass(S.sc[3]);
+      if (S.sc[1] > 3e-3) follow(S.sc[1]);
+      if (S.sc[2] > 3e-3) klass(S.sc[2]);
       ctx.restore();
     }
     const loop = new Loop(draw);
     function set(n) {
       tw.clear();
       timers = [];
+      stop();
       const sc = Math.max(0, n - 1);
-      Object.assign(S, { in: 1, sc: [0, 1, 2, 3].map((i) => +(i === sc)), tab: +(n >= 1), drop: +(n >= 1), shrink: 0, phone: +(n >= 2), you: +(n >= 3), follow: +(n >= 3), card: +(n >= 4), rows: CLASS.map(() => +(n >= 4)), dots: +(n >= 4) });
+      Object.assign(S, { in: 1, sc: [0, 1, 2].map((i) => +(i === sc)), tab: +(n >= 1), drop: +(n >= 1), you: +(n >= 2), follow: +(n >= 2), card: +(n >= 3), rows: CLASS.map(() => +(n >= 3)), dots: +(n >= 3) });
     }
     function swap(to) {
       tw.to(S.sc, { [to - 1]: 0 }, 0.4, ease.linear);
@@ -3244,28 +4093,26 @@
     function forward(n) {
       if (n === 1) {
         tw.to(S, { tab: 1 }, 1, ease.linear);
-        later(800, () => tw.to(S, { drop: 1 }, 2.2, ease.linear));
+        later(800, () => tw.to(S, { drop: 1 }, 3, ease.linear));
+        notes.forEach((m, i) => later(800 + (i + 0.78) / (notes.length + 5) * 3e3, () => sfx.pluck(m.midi - 12, 0.5)));
       }
       if (n === 2) {
-        tw.to(S, { shrink: 1 }, 1.1, ease.linear);
-        later(500, () => {
-          S.sc[1] = 1;
-          tw.to(S, { phone: 1 }, 1, ease.linear);
-        });
-        later(1150, () => {
-          S.sc[0] = 0;
-          S.shrink = 0;
+        swap(1);
+        later(1100, () => tw.to(S, { you: 1 }, 3, ease.linear));
+        later(3300, () => {
+          tw.to(S, { follow: 1 }, 1.4, ease.cubicInOut);
+          stop();
+          stop = play([{ midi: [50, 57, 62, 66], q: 2 }, { midi: [45, 57, 61, 64], q: 2 }, { midi: [50, 57, 62, 66], q: 3 }], 110, { gain: 0.32, ring: 1.4 });
         });
       }
       if (n === 3) {
+        stop();
         swap(2);
-        later(1100, () => tw.to(S, { you: 1 }, 3, ease.linear));
-        later(3300, () => tw.to(S, { follow: 1 }, 1.4, ease.cubicInOut));
-      }
-      if (n === 4) {
-        swap(3);
         later(500, () => tw.to(S, { card: 1 }, 0.9, ease.linear));
-        CLASS.forEach((_, i) => later(1200 + i * 160, () => tw.to(S.rows, { [i]: 1 }, 0.8, ease.linear)));
+        CLASS.forEach((_, i) => later(1200 + i * 160, () => {
+          tw.to(S.rows, { [i]: 1 }, 0.8, ease.linear);
+          sfx.tick(0.7, 1.1);
+        }));
         later(2300, () => tw.to(S, { dots: 1 }, 2.6, ease.linear));
       }
     }
@@ -3285,20 +4132,26 @@
       },
       leave() {
         timers = [];
+        stop();
         loop.stop();
       },
       replay() {
         this.enter(0);
+      },
+      mute() {
+        stop();
       }
     };
   }
 
   // js/deck.js
-  var registry = { paywall, page, demo, stack, free, thennow, rhythm, struggles, next };
+  var registry = { paywall, page, alive, demo, system, free, thennow, rhythm, struggles, next };
   var instances = /* @__PURE__ */ new WeakMap();
   var active = null;
   var activeSlide = null;
   var lastStep = 0;
+  var chord = () => {
+  };
   var isReceiver = /receiver/i.test(window.location.search);
   function stepIndexOf(slide) {
     const steps = [...slide.querySelectorAll(".step")];
@@ -3346,6 +4199,10 @@
         console.error(e);
       }
     }
+    chord();
+    chord = () => {
+    };
+    if (slide.dataset.slide === "title") chord = play([{ midi: [50, 57, 62, 66, 69], q: 6 }], 60, { gain: 0.28, ring: 2.2 });
   }
   window.addEventListener("load", () => {
     Reveal.initialize({
@@ -3418,8 +4275,10 @@
       if (action === "up" && active.nudge) active.nudge(1);
       else if (action === "down" && active.nudge) active.nudge(-1);
       else if (action === "replay" && active.replay) active.replay();
-      else if (action === "mute" && active.mute) active.mute();
-      else if (action === "backup" && active.backup) active.backup();
+      else if (action === "mute") {
+        sound.toggle();
+        if (active.mute) active.mute();
+      } else if (action === "backup" && active.backup) active.backup();
     }
     Reveal.addKeyBinding({ keyCode: 187, key: "=", description: "Nudge up (also +)" }, () => hotkey("up"));
     Reveal.addKeyBinding({ keyCode: 107, key: "+", description: "Nudge up" }, () => hotkey("up"));

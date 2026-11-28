@@ -24,7 +24,7 @@ async def main():
             fs = await pg.evaluate(f'(() => {{ const s = Reveal.getSlide({h}); const k = s.querySelectorAll(".fragment").length; return s.dataset.backup != null ? s.dataset.backup.split(",").map(v => parseInt(v, 10) - 1) : [k - 1]; }})()')
             for f in fs:
                 await pg.evaluate(f'Reveal.slide({h}, 0, {f})'); await pg.wait_for_timeout(1400)
-                await pg.evaluate('window.__advance(14, 1 / 30)'); await pg.wait_for_timeout(300)
+                await pg.evaluate('window.__advance(18, 1 / 30)'); await pg.wait_for_timeout(300)
                 path = f'shots/backup/{h:02d}_{f + 1}.png'; await pg.screenshot(path=path, timeout=180000); frames.append(path); print(h, f + 1, flush=True)
         await b.close()
     ims = [Image.open(f).convert('RGB') for f in frames]

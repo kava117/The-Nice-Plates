@@ -1,7 +1,7 @@
 /* Pieces shared by The Nice Plates slides.
    - The app's own Ode to Joy (assets/score/OdeToJoy.musicxml), drawn by OpenSheetMusicDisplay, the
      renderer the app uses: once in ink on paper (the photo) and once in white (the live score).
-   - A small piano from the app's Salamander samples.
+   - A small piano from the app's Salamander samples, and the one sound bus the deck plays through.
    - The browser window full of paywalls, and the receipt.
    ACCENT means one thing in this talk: what the app reads or hears. */
 import { W, H, INK, CHAR, MUTED, SOFT, STONE, PAPER, ACCENT, rgba, ft, label, zone, clamp, lerp, ease, icon } from './util.js';
@@ -125,6 +125,48 @@ export function paperTex() {
     return { c, w, h };
   }));
 }
+/* The photographed page: a sheet bent row by row (far rows smaller, a slight bow), where it sits, and
+   how a point on the sheet lands on the stage. P = { tilt, rot, curl, scale, cx, cy, a }. */
+export const SHOT = { cx: 960, cy: 534, w: 1400 };
+export const PAGE0 = { tilt: 1, rot: -0.028, curl: 1, scale: 1, cx: SHOT.cx, cy: SHOT.cy, a: 1 };
+export function bend(paper, P) {
+  const N = 90, k = (SHOT.w * P.scale) / paper.w, rows = []; let total = 0;
+  for (let r = 0; r < N; r++) {
+    const v0 = r / N, v1 = (r + 1) / N, vm = (v0 + v1) / 2, s = 1 / (1 + P.tilt * 0.4 * (1 - vm));
+    const h = (paper.h / N) * k * s; rows.push({ v0, v1, h, w: paper.w * k * s, bow: P.curl * 16 * Math.sin(Math.PI * vm) }); total += h;
+  }
+  let y = -total / 2; rows.forEach(rw => { rw.y = y; y += rw.h; });
+  return { rows, k, total };
+}
+export function pageAt(paper, B, P, px, py) {
+  const v = clamp(py / paper.h, 0, 0.9999), r = Math.floor(v * B.rows.length), rw = B.rows[r];
+  const y = rw.y + (v * B.rows.length - r) * rw.h, x = -rw.w / 2 + rw.bow + (px / paper.w) * rw.w;
+  const c = Math.cos(P.rot), s = Math.sin(P.rot);
+  return { x: P.cx + x * c - y * s, y: P.cy + x * s + y * c };
+}
+export function drawPage(ctx, paper, B, P) {
+  if (P.a <= 0.003) return;
+  ctx.save(); ctx.globalAlpha *= P.a; ctx.translate(P.cx, P.cy); ctx.rotate(P.rot);
+  const last = B.rows[B.rows.length - 1], top = B.rows[0].y, bot = last.y + last.h, half = last.w / 2;
+  const edge = () => {                                           // the sheet's outline: both sides run through the row ends, so no stair steps
+    ctx.beginPath();
+    B.rows.forEach((rw, i) => (i ? ctx.lineTo(-rw.w / 2 + rw.bow, rw.y) : ctx.moveTo(-rw.w / 2 + rw.bow, rw.y)));
+    ctx.lineTo(-last.w / 2 + last.bow, bot); ctx.lineTo(last.w / 2 + last.bow, bot);
+    for (let i = B.rows.length - 1; i >= 0; i--) { const rw = B.rows[i]; ctx.lineTo(rw.w / 2 + rw.bow, rw.y); }
+    ctx.closePath();
+  };
+  ctx.save(); edge(); ctx.clip();
+  B.rows.forEach(rw => ctx.drawImage(paper.c, 0, rw.v0 * paper.c.height, paper.c.width, (rw.v1 - rw.v0) * paper.c.height, -rw.w / 2 + rw.bow - 4, rw.y, rw.w + 8, rw.h + 0.7));
+  ctx.restore();
+  edge();                                                        // light from the top left, falling off across the sheet
+  const gl = ctx.createLinearGradient(-half, top, half, bot);
+  gl.addColorStop(0, `rgba(255,246,225,${0.05 * P.tilt})`); gl.addColorStop(0.55, 'rgba(0,0,0,0)'); gl.addColorStop(1, `rgba(0,0,0,${0.42 * P.tilt})`);
+  ctx.fillStyle = gl; ctx.fill();
+  ctx.restore();
+  const a = pageAt(paper, B, P, 0, 0), b = pageAt(paper, B, P, paper.w, paper.h), c = pageAt(paper, B, P, 0, paper.h), d = pageAt(paper, B, P, paper.w, 0);
+  const x0 = Math.min(a.x, c.x), x1 = Math.max(b.x, d.x), y0 = Math.min(a.y, d.y), y1 = Math.max(b.y, c.y);
+  zone(ctx, x0, y0, x1 - x0, y1 - y0, 'page');
+}
 /* every mark on one system, found from the picture itself the way a reader would: columns with more
    ink than five staff lines are a mark; each run of them gets a tight box. Units are score units. */
 export function glyphs(sc, k, up = 34) {
@@ -146,37 +188,48 @@ export function glyphs(sc, k, up = 34) {
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const pitchName = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);
 
-/* ---------------------------------------------------------------- the piano */
-let ac = null, banks = null, muted = false, tap = null;
-export const sound = { toggle() { muted = !muted; return muted; }, get muted() { return muted; } };
-async function piano() {
-  if (!ac) {
-    ac = new (window.AudioContext || window.webkitAudioContext)();
-    banks = await Promise.all([[60, C4], [66, FS4], [72, C5]].map(async ([m, u8]) => [m, await ac.decodeAudioData(u8.slice().buffer)]));
-    tap = ac.createAnalyser(); tap.fftSize = 1024;                  // for checks: window.__audio.level() is the piano's loudness right now
-    window.__audio = { level() { const d = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length); }, state: () => ac.state };
-  }
-  if (ac.state === 'suspended') await ac.resume();
-  return ac;
+/* ---------------------------------------------------------------- sound */
+/* One AudioContext and one bus for everything the deck plays: the piano here, the small sounds in
+   sfx.js. M mutes the bus. Nothing sounds in frame-by-frame checks. */
+let ac = null, bus = null, banks = null, loading = null, muted = false, tap = null;
+export const sound = { toggle() { muted = !muted; if (bus) bus.gain.value = muted ? 0 : 1; return muted; }, get muted() { return muted; } };
+export function audio() {
+  if (window.__MANUAL) return null;
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      bus = ac.createGain(); bus.gain.value = muted ? 0 : 1; bus.connect(ac.destination);
+      tap = ac.createAnalyser(); tap.fftSize = 1024; bus.connect(tap);   // for checks: window.__audio.level() is the loudness right now
+      window.__audio = { level() { const d = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length); }, state: () => ac.state, count: 0 };
+    }
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    return { ac, out: bus };
+  } catch (e) { return null; }
 }
-/* play [{midi, q}] at bpm from now; returns stop(). Silent in frame-by-frame checks and when muted. */
-export function play(list, bpm) {
+function piano() {
+  const A = audio(); if (!A) return Promise.reject(new Error('no audio'));
+  if (!loading) loading = Promise.all([[60, C4], [66, FS4], [72, C5]].map(async ([m, u8]) => [m, await A.ac.decodeAudioData(u8.slice().buffer)])).then(b => { banks = b; });
+  return loading.then(() => A);
+}
+/* play [{midi, q}] at bpm from now; returns stop(). o.gain: loudness (1 is the full piano), o.ring: seconds a note rings on after its length. */
+export function play(list, bpm, o = {}) {
   let stopped = false, srcs = [], out = null;
   if (window.__MANUAL || muted) return () => {};
-  piano().then(ctx => {
+  piano().then(({ ac: ctx, out: dest }) => {
     if (stopped) return;
-    const spq = 60 / bpm; out = ctx.createGain(); out.gain.value = 0.8; out.connect(ctx.destination); out.connect(tap);
+    const spq = 60 / bpm; out = ctx.createGain(); out.gain.value = 0.8 * (o.gain == null ? 1 : o.gain); out.connect(dest);
     let t = ctx.currentTime + 0.05;
     list.forEach(n => {
-      if (n.midi != null) {
-        const [m, buf] = banks.reduce((a, b) => (Math.abs(b[0] - n.midi) < Math.abs(a[0] - n.midi) ? b : a));
+      (n.midi == null ? [] : [].concat(n.midi)).forEach(midi => {
+        const [m, buf] = banks.reduce((a, b) => (Math.abs(b[0] - midi) < Math.abs(a[0] - midi) ? b : a));
         const s = ctx.createBufferSource(), g = ctx.createGain(), len = n.q * spq;
-        s.buffer = buf; s.playbackRate.value = Math.pow(2, (n.midi - m) / 12);
-        g.gain.setValueAtTime(1, t); g.gain.setValueAtTime(1, t + len * 0.9); g.gain.exponentialRampToValueAtTime(0.001, t + len * 0.9 + 0.4);
-        s.connect(g).connect(out); s.start(t); s.stop(t + len + 0.5); srcs.push(s);
-      }
+        s.buffer = buf; s.playbackRate.value = Math.pow(2, (midi - m) / 12);
+        g.gain.setValueAtTime(n.g == null ? 1 : n.g, t); g.gain.setValueAtTime(n.g == null ? 1 : n.g, t + len * 0.9); g.gain.exponentialRampToValueAtTime(0.001, t + len * 0.9 + (o.ring || 0.4));
+        s.connect(g).connect(out); s.start(t); s.stop(t + len + (o.ring || 0.4) + 0.1); srcs.push(s);
+      });
       t += n.q * spq;
     });
+    if (window.__audio) window.__audio.count++;
   }).catch(() => {});
   return () => { stopped = true; srcs.forEach(s => { try { s.stop(); } catch (e) { /* done */ } }); if (out) out.disconnect(); };
 }

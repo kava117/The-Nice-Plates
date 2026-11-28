@@ -10,28 +10,36 @@ The slides for our final presentation. It is an HTML deck (reveal.js, one canvas
 `script.pdf` is what to say at each press. `deck-backup.pdf` is every slide as a still picture, in case the laptop can't run the deck.
 
 ## Run it
-1. Double-click `index.html`. Chrome is the tested browser.
-2. Press `F` for fullscreen. That key press also lets the video and the piano play with sound.
+1. Double-click `index.html`.
+2. Press `F` for fullscreen. That key press also switches the sound on.
 3. Press `S` for speaker view: the script, the next press and a timer.
 4. Right arrow or space: next step. Left arrow: back. `ESC`: all slides.
-5. `R` replays the current slide (on the live score and on the last slide it plays the piano again). `M` turns the piano off or on. On the demo slide, `D` plays the backup recording and `D` again comes back.
+5. `M` turns all sound off or on. `R` replays the current slide. On the demo slide, `D` plays the backup recording and `D` again comes back.
 
-14 slides, 35 presses. The piano plays twice by itself: four bars when the page comes alive (slide 5, second press), and the last four bars on the closing slide.
+14 slides, 20 presses. Several slides play a sequence by themselves after one press, and `script.md` says how long each takes.
+
+## Sound
+The deck makes sound, so plug the laptop into the room's speakers and check the level before the talk.
+- The piano plays three times by itself. On slide 5 it plays four bars after the Listen press, and four bars with one wrong note after the Auto-mark press. On the closing slide it plays the last four bars.
+- There are short quiet sounds on other slides: the receipt printing, a tick for each commit, a plucked string for each fret. They are made in the browser; there are no sound files besides the piano samples.
 
 ## Videos (drop them in, no rebuild)
 - `assets/video/struggle.mp4`: the cold open. One press freezes its last frame into a browser full of paywalls.
 - `assets/video/demo-backup.mp4`: a screen recording of the demo, for when the Wi-Fi or the site fails.
 
+## What is real in it
+The screens of the app, the GitHub pages and the Azure pages under `assets/real/` are captures, cut to size and not redrawn. `facts.md` lists how each was made and the source of every number in the talk.
+
 ## Edit
 - This branch holds only the deck. It shares no history with `main`, so don't merge it; commit changes to the deck here.
 - Words: `script.md`, one `## key` per slide; each `[→]` is one press. Numbers and their sources: `facts.md`.
 - After editing `js/` or `script.md`: `npm install` once, then `sh tools/build.sh`.
-- Checks (need `python3 -m http.server 8765 --bind 127.0.0.1` in this folder): `ALLOW_MISSING=struggle.mp4,demo-backup.mp4 python3 tools/audit.py 3` walks every press and reports layout problems; `MANUAL=1 python3 tools/shoot_seq.py out SLIDE t1 sA p t0.5 sB` shoots frames on the slide clock.
-- `deck-backup.pdf` holds every slide at rest, for anything that only takes still slides.
+- Checks (need `python3 -m http.server 8765 --bind 127.0.0.1` in this folder): `ALLOW_MISSING=struggle.mp4,demo-backup.mp4 python3 tools/audit.py 16` walks every press and reports layout problems; `MANUAL=1 python3 tools/shoot_seq.py out SLIDE t1 sA p t0.5 sB` shoots frames on the slide clock.
 
 ## Files
-- `js/anim/`: one module per animated slide. `tnp.js` holds the shared pieces: the app's Ode to Joy drawn by OpenSheetMusicDisplay, the printed page, the piano, the paywall window and the receipt.
-- `js/anim/page.js` is the page itself, in three modes: printed (slide 3), alive (slide 5), and the last line (slide 13).
-- `assets/photos/`: real screens from the app (main, Nov 23, sample data) and Robert's whiteboard sketch from Sep 21.
+- `js/anim/`: one module per animated slide.
+- `js/anim/tnp.js`: the shared pieces. The app's Ode to Joy drawn by OpenSheetMusicDisplay, the printed page, the piano, the paywall window, the receipt.
+- `js/anim/sfx.js`: the small sounds. `js/anim/real.js` and `real.json`: the captured pictures and where things sit inside them.
+- `assets/real/`: the captures. `assets/photos/whiteboard.jpg`: Robert's sketch from Sep 21.
 - `assets/score/`, `assets/piano/`: the app's own score and the Salamander piano samples (CC BY 3.0).
 - `vendor/`: reveal.js, OpenSheetMusicDisplay (BSD 3-Clause), fonts (OFL).

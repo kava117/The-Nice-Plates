@@ -2,15 +2,17 @@
    part=open : the struggle video plays full screen. Press 1 freezes it and shrinks it into a browser
                window in the middle of the stage, and eight paywalls land on it, one after another.
    part=bill : starts from exactly that picture (the slide change is cut, not faded). The window steps
-               aside and a receipt slides in. Each press, one paywall flies out of the window and prints as a line; the total
-               counts up like a till.
+               aside and a receipt slides in. One press: the four paywalls fly out of the window one
+               after another, each prints as a line, and the total counts up like a till.
    <div class="anim" data-anim="paywall" data-part="open" data-src="assets/video/struggle.mp4"> + 1 step
-   <div class="anim" data-anim="paywall" data-part="bill"> + 4 steps */
+   <div class="anim" data-anim="paywall" data-part="bill"> + 1 step */
 import { W, H, makeCanvas, ease, lerp, Loop, Tweens, PAPER, INK, MUTED, SOFT, kicker, ft, sm } from './util.js';
 import { WIN, POPS, browser, popup, frame, receipt, BILL } from './tnp.js';
+import { sfx } from './sfx.js';
 
 const shared = { video: null };          // slide 1 owns the <video>; the bill slide paints its last frame
 const RX = 1180, RY = 250, RW = 600;
+const WHEN = [0, 2800, 6600, 9600];      // ms after the press when each line prints, paced for the speaker reading them out
 const BIG = 1.5;                         // slide 1 ends on the window this much larger, in the middle of the stage; slide 2 moves it aside for the receipt
 
 export default function paywall(host, opts, env) {
@@ -48,7 +50,7 @@ export default function paywall(host, opts, env) {
     POPS.forEach((P, i) => popup(ctx, P, S.pop[i]));
     ctx.restore();
     if (bill) {
-      kicker(ctx, 'One song, 2026 prices', S.rc);
+      kicker(ctx, 'What one song costs', S.rc);
       ctx.save(); ctx.translate((1 - S.rc) * 150, 0);
       receipt(ctx, RX, RY, RW, { a: S.rc, lines: BILL, shown: S.shown, total: S.total, big: S.big, note: '*then $36.99 a year', noteA: S.noteA });
       ctx.restore();
@@ -66,7 +68,7 @@ export default function paywall(host, opts, env) {
       S.pop.forEach(p => Object.assign(p, n >= 1 ? { a: 1, k: 1, dx: 0, dy: 0, fly: 0 } : fresh()));
       return;
     }
-    S.small = 1; S.rc = 1; S.g = 0;
+    S.small = 1; S.rc = 1; S.g = 0; n = n >= 1 ? BILL.length : 0;
     S.pop.forEach((p, i) => Object.assign(p, i < n && i < BILL.length ? { a: 0, k: 0.5, dx: 0, dy: 0, fly: 1 } : { a: 1, k: 1, dx: 0, dy: 0, fly: 0 }));
     S.shown = BILL.map((_, i) => (i < n ? 1 : 0));
     S.total = BILL.slice(0, n).reduce((s, it) => s + it.amt, 0);
@@ -76,10 +78,10 @@ export default function paywall(host, opts, env) {
     const P = POPS[i], t = lineTarget(i), p = S.pop[i];
     tw.to(p, { dx: t.x - P.x, dy: t.y - P.y, k: 0.5, fly: 1 }, 0.9, ease.cubicInOut);
     later(520, () => tw.to(p, { a: 0 }, 0.35, ease.linear));
-    later(640, () => tw.to(S.shown, { [i]: 1 }, 0.7, ease.linear));
+    later(640, () => { tw.to(S.shown, { [i]: 1 }, 0.7, ease.linear); sfx.print(10); });
     later(700, () => tw.to(S, { total: BILL.slice(0, i + 1).reduce((s, it) => s + it.amt, 0) }, 0.9, ease.cubicInOut));
     if (i === 1) later(900, () => tw.to(S, { noteA: 1 }, 0.6, ease.linear));
-    if (i === BILL.length - 1) later(1500, () => tw.to(S, { big: 1 }, 0.9));
+    if (i === BILL.length - 1) later(1500, () => { tw.to(S, { big: 1 }, 0.9); sfx.thud(0.55); });
   }
 
   return {
@@ -94,9 +96,9 @@ export default function paywall(host, opts, env) {
       if (!bill && n === 1) {
         if (video) video.pause();
         tw.to(S, { small: 1 }, 1.4, ease.linear);
-        POPS.forEach((P, i) => later(1250 + i * 110, () => tw.to(S.pop[i], { a: 1, k: 1, dy: 0 }, 0.45)));
+        POPS.forEach((P, i) => later(1250 + i * 110, () => { tw.to(S.pop[i], { a: 1, k: 1, dy: 0 }, 0.45); sfx.pop(i); }));
       }
-      if (bill && n >= 1 && n <= BILL.length) printLine(n - 1);
+      if (bill && n === 1) BILL.forEach((_, i) => later(WHEN[i], () => printLine(i)));
     },
     leave() { here = false; timers = []; loop.stop(); if (video) video.pause(); },
     replay() { if (!bill && video && S.small === 0) { video.currentTime = 0; play(); } else this.enter(0); },

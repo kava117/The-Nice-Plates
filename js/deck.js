@@ -11,25 +11,26 @@
        step(n, dir)   a press moved it to step n; dir +1 forward (animate), -1 back (set instantly)
        leave()        the slide was left: stop the loop
        replay?()      R: run the arrival again        nudge?(dir)  + / -: adjust a live value
-       mute?()        M: sound off or on
+       mute?()        M was pressed (the engine has already switched the sound off or on): stop whatever is sounding
      }
    Register every module in `registry` below. */
 
 import paywall from './anim/paywall.js';
 import page from './anim/page.js';
+import alive from './anim/alive.js';
 import demo from './anim/demo.js';
-import stack from './anim/stack.js';
+import system from './anim/system.js';
 import free from './anim/free.js';
 import thennow from './anim/thennow.js';
 import rhythm from './anim/rhythm.js';
 import struggles from './anim/struggles.js';
 import next from './anim/next.js';
-import { score } from './anim/tnp.js';
+import { score, sound, play } from './anim/tnp.js';
 
-const registry = { paywall, page, demo, stack, free, thennow, rhythm, struggles, next };
+const registry = { paywall, page, alive, demo, system, free, thennow, rhythm, struggles, next };
 
 const instances = new WeakMap();
-let active = null, activeSlide = null, lastStep = 0;
+let active = null, activeSlide = null, lastStep = 0, chord = () => {};
 const isReceiver = /receiver/i.test(window.location.search); // the speaker view's preview copy of the deck
 
 function stepIndexOf(slide) {
@@ -61,6 +62,8 @@ function activate(slide) {
   if (active && active !== inst) { try { active.leave(); } catch (e) { console.error(e); } }
   active = inst; activeSlide = slide; lastStep = stepIndexOf(slide);
   if (inst) { try { inst.enter(lastStep); } catch (e) { console.error(e); } }
+  chord(); chord = () => {};
+  if (slide.dataset.slide === 'title') chord = play([{ midi: [50, 57, 62, 66, 69], q: 6 }], 60, { gain: 0.28, ring: 2.2 });   // the question lands on a quiet D major chord
 }
 
 window.addEventListener('load', () => {
@@ -110,7 +113,7 @@ window.addEventListener('load', () => {
     if (action === 'up' && active.nudge) active.nudge(+1);
     else if (action === 'down' && active.nudge) active.nudge(-1);
     else if (action === 'replay' && active.replay) active.replay();
-    else if (action === 'mute' && active.mute) active.mute();
+    else if (action === 'mute') { sound.toggle(); if (active.mute) active.mute(); }
     else if (action === 'backup' && active.backup) active.backup();
   }
   Reveal.addKeyBinding({ keyCode: 187, key: '=', description: 'Nudge up (also +)' }, () => hotkey('up'));

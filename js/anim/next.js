@@ -1,22 +1,21 @@
-/* What comes next. Four ideas, one per press, each on the whole stage, each starting from the same
+/* What comes next. Three ideas, one per press, each on the whole stage, each starting from the same
    first line of Ode to Joy.
    Arrival: the line as it is today.
    1 tabs: six strings draw under the staff and every note drops to its string as a fret number
-     (standard tuning; the frets are worked out from the notes, not typed in).
-   2 phone: the line shrinks into a phone showing the app as it looks on one today.
-   3 a piano part that follows you: you slow down through bars 2 and 3 and catch up in bar 4, and the
+     (standard tuning; the frets are worked out from the notes, not typed in). Each one is plucked.
+   2 a piano part that follows you: you slow down through bars 2 and 3 and catch up in bar 4, and the
      piano's chords stretch and close up to stay with you.
-   4 classes: a teacher assigns bars 5 to 8 and sees each student's tries come in.
-   Yellow means one thing: what the app hears. It is only on "you" in scene 3. */
-import { W, H, makeCanvas, ease, clamp, lerp, Loop, Tweens, PAPER, INK, CHAR, MUTED, SOFT, ACCENT, kicker, label, ft, zone, rgba, sm, icon, photo, ready } from './util.js';
-import { score, RS, rrect } from './tnp.js';
+   3 classes: a teacher assigns bars 5 to 8 and sees each student's tries come in.
+   Yellow means one thing: what the app hears. It is only on "you" in scene 2. */
+import { W, H, makeCanvas, ease, clamp, lerp, Loop, Tweens, PAPER, INK, CHAR, MUTED, SOFT, ACCENT, kicker, label, ft, zone, rgba, sm, icon } from './util.js';
+import { score, RS, rrect, play } from './tnp.js';
+import { sfx } from './sfx.js';
 
-const NAMES = ['Guitar tab', 'Phone', 'A piano part that follows', 'Classes'];
+const NAMES = ['Guitar tab', 'A piano part that follows', 'Classes'];
 const K = 1640 / 900, LX = 140 - 50 * K, UP = 46, UH = 124;      // the first line across the whole stage
 const OPEN = [64, 59, 55, 50, 45, 40];                           // a guitar's open strings, top line first
 const fretOf = m => { for (let s = 0; s < 6; s++) if (m >= OPEN[s]) return { s, f: m - OPEN[s] }; return { s: 5, f: 0 }; };
 const TAB_Y = 650, TAB_GAP = 31;
-const PH = { x: 760, y: 150, w: 400, h: 800, r: 54 };            // the phone
 const LAG = [0, 0, 0, 0, 12, 30, 52, 78, 100, 116, 126, 128, 104, 70, 24];   // how late each of the 15 notes lands, in px
 const CHORDS = ['D', 'D', 'A', 'A', 'D', 'D', 'A', 'D'];         // two a bar: I I | V V | I I | V I
 const TONES = { D: [1, 3, 4], A: [0, 2, 4] }, ROLL_Y = 600, ROLL_GAP = 32;   // rows: C#3 D3 E3 F#3 A3, top row highest
@@ -24,9 +23,9 @@ const CLASS = [['Maya', [0, 1, 1, 1, 1]], ['Leo', [0, 0, 1, 1, 1, 1]], ['Sam', [
 
 export default function next(host, opts, env) {
   const { ctx, resize } = makeCanvas(host, env.scale);
-  const shot = photo('app-phone-practice.png');
   let live = null, notes = [], bars = [];
-  const S = { in: 0, sc: [1, 0, 0, 0], tab: 0, drop: 0, shrink: 0, phone: 0, you: 0, follow: 0, card: 0, rows: CLASS.map(() => 0), dots: 0 };
+  const S = { in: 0, sc: [1, 0, 0], tab: 0, drop: 0, you: 0, follow: 0, card: 0, rows: CLASS.map(() => 0), dots: 0 };
+  let stop = () => {};
   const tw = new Tweens();
   let T = 0, timers = [];
   const later = (ms, fn) => timers.push({ at: T + ms / 1000, fn });
@@ -39,7 +38,7 @@ export default function next(host, opts, env) {
   function tracker() {
     let x = 1780;
     ctx.save(); ctx.globalAlpha *= S.in;
-    for (let i = 3; i >= 0; i--) {
+    for (let i = NAMES.length - 1; i >= 0; i--) {
       const str = NAMES[i].toUpperCase();
       ctx.font = '500 20px Geist'; ctx.letterSpacing = '0.14em'; const w = ctx.measureText(str).width; ctx.letterSpacing = '0px';
       label(ctx, NAMES[i], x - w, 112, { color: S.sc[i] > 0.5 ? INK : SOFT });
@@ -57,10 +56,6 @@ export default function next(host, opts, env) {
   function tabs(A) {
     const Y0 = 380;
     ctx.save(); ctx.globalAlpha *= A;
-    if (S.shrink > 0.003) {                                        // the whole picture goes into the phone
-      const e = ease.cubicInOut(S.shrink), k = lerp(1, 0.2, e);
-      ctx.translate(lerp(0, PH.x + PH.w / 2 - 960 * 0.2, e), lerp(0, PH.y + PH.h / 2 - 580 * 0.2, e)); ctx.scale(k, k); ctx.globalAlpha *= 1 - sm(0.55, 1, S.shrink);
-    }
     line(0, LX, Y0, K);
     if (S.tab > 0.003) {
       const w = 1640 * ease.cubicInOut(S.tab);
@@ -82,19 +77,6 @@ export default function next(host, opts, env) {
         ctx.fillStyle = INK; ft(ctx, String(n.f), n.x, y1 + 2, { on: 'tab' }); ctx.restore();
       }
     });
-    ctx.restore();
-  }
-
-  function phone(A) {
-    ctx.save(); ctx.globalAlpha *= A * S.phone; ctx.translate(0, (1 - ease.expoOut(S.phone)) * 40);
-    rrect(ctx, PH.x, PH.y, PH.w, PH.h, PH.r); ctx.fillStyle = '#000'; ctx.fill();
-    if (ready(shot)) {
-      const pad = 12; ctx.save(); rrect(ctx, PH.x + pad, PH.y + pad, PH.w - pad * 2, PH.h - pad * 2, PH.r - pad); ctx.clip();
-      const sw = PH.w - pad * 2, sh = PH.h - pad * 2, s = sw / shot.naturalWidth;
-      ctx.drawImage(shot, 0, 0, shot.naturalWidth, sh / s, PH.x + pad, PH.y + pad, sw, sh); ctx.restore();
-    }
-    rrect(ctx, PH.x, PH.y, PH.w, PH.h, PH.r); ctx.strokeStyle = rgba(INK, 0.75); ctx.lineWidth = 2.5; ctx.stroke();
-    zone(ctx, PH.x, PH.y, PH.w, PH.h, 'phone');
     ctx.restore();
   }
 
@@ -166,37 +148,38 @@ export default function next(host, opts, env) {
     if (!live) return;
     ctx.save(); ctx.globalAlpha *= S.in;
     if (S.sc[0] > 0.003) tabs(S.sc[0]);
-    if (S.sc[1] > 0.003) phone(S.sc[1]);
-    if (S.sc[2] > 0.003) follow(S.sc[2]);
-    if (S.sc[3] > 0.003) klass(S.sc[3]);
+    if (S.sc[1] > 0.003) follow(S.sc[1]);
+    if (S.sc[2] > 0.003) klass(S.sc[2]);
     ctx.restore();
   }
   const loop = new Loop(draw);
 
   function set(n) {
-    tw.clear(); timers = [];
+    tw.clear(); timers = []; stop();
     const sc = Math.max(0, n - 1);
-    Object.assign(S, { in: 1, sc: [0, 1, 2, 3].map(i => +(i === sc)), tab: +(n >= 1), drop: +(n >= 1), shrink: 0, phone: +(n >= 2), you: +(n >= 3), follow: +(n >= 3), card: +(n >= 4), rows: CLASS.map(() => +(n >= 4)), dots: +(n >= 4) });
+    Object.assign(S, { in: 1, sc: [0, 1, 2].map(i => +(i === sc)), tab: +(n >= 1), drop: +(n >= 1), you: +(n >= 2), follow: +(n >= 2), card: +(n >= 3), rows: CLASS.map(() => +(n >= 3)), dots: +(n >= 3) });
   }
   function swap(to) { tw.to(S.sc, { [to - 1]: 0 }, 0.4, ease.linear); later(360, () => tw.to(S.sc, { [to]: 1 }, 0.6, ease.linear)); }
   function forward(n) {
-    if (n === 1) { tw.to(S, { tab: 1 }, 1.0, ease.linear); later(800, () => tw.to(S, { drop: 1 }, 2.2, ease.linear)); }
-    if (n === 2) {
-      tw.to(S, { shrink: 1 }, 1.1, ease.linear);
-      later(500, () => { S.sc[1] = 1; tw.to(S, { phone: 1 }, 1.0, ease.linear); });
-      later(1150, () => { S.sc[0] = 0; S.shrink = 0; });
+    if (n === 1) {                                                  // every note becomes a fret, and is plucked as it lands
+      tw.to(S, { tab: 1 }, 1.0, ease.linear); later(800, () => tw.to(S, { drop: 1 }, 3.0, ease.linear));
+      notes.forEach((m, i) => later(800 + ((i + 0.78) / (notes.length + 5)) * 3000, () => sfx.pluck(m.midi - 12, 0.5)));
     }
-    if (n === 3) { swap(2); later(1100, () => tw.to(S, { you: 1 }, 3.0, ease.linear)); later(3300, () => tw.to(S, { follow: 1 }, 1.4, ease.cubicInOut)); }
-    if (n === 4) {
-      swap(3); later(500, () => tw.to(S, { card: 1 }, 0.9, ease.linear));
-      CLASS.forEach((_, i) => later(1200 + i * 160, () => tw.to(S.rows, { [i]: 1 }, 0.8, ease.linear)));
+    if (n === 2) {                                                  // the piano waits for you
+      swap(1); later(1100, () => tw.to(S, { you: 1 }, 3.0, ease.linear));
+      later(3300, () => { tw.to(S, { follow: 1 }, 1.4, ease.cubicInOut); stop(); stop = play([{ midi: [50, 57, 62, 66], q: 2 }, { midi: [45, 57, 61, 64], q: 2 }, { midi: [50, 57, 62, 66], q: 3 }], 110, { gain: 0.32, ring: 1.4 }); });
+    }
+    if (n === 3) {
+      stop(); swap(2); later(500, () => tw.to(S, { card: 1 }, 0.9, ease.linear));
+      CLASS.forEach((_, i) => later(1200 + i * 160, () => { tw.to(S.rows, { [i]: 1 }, 0.8, ease.linear); sfx.tick(0.7, 1.1); }));
       later(2300, () => tw.to(S, { dots: 1 }, 2.6, ease.linear));
     }
   }
   return {
     enter(step) { resize(); set(step); if (step === 0) { S.in = 0; tw.to(S, { in: 1 }, 1.0, ease.linear); } loop.start(); },
     step(n, dir) { if (dir < 0) return set(n); forward(n); },
-    leave() { timers = []; loop.stop(); },
+    leave() { timers = []; stop(); loop.stop(); },
     replay() { this.enter(0); },
+    mute() { stop(); },
   };
 }

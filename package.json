@@ -1,0 +1,13 @@
+{
+  "name": "nice-plates-deck",
+  "private": true,
+  "description": "The Nice Plates capstone talk, built on the Koch deck engine",
+  "scripts": {
+    "build": "sh tools/build.sh"
+  },
+  "devDependencies": {
+    "@phosphor-icons/core": "^2.1.1",
+    "esbuild": "^0.25.0",
+    "qrcode": "^1.5.4"
+  }
+}

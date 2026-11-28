@@ -1,0 +1,145 @@
+/* Theme for the deck. Two token sets: night (default) and paper. Set <html data-theme="paper"> to switch,
+   and keep js/anim/util.js in step (it reads the same attribute). One accent, one meaning, per talk. */
+
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 400; src: url("../vendor/fonts/bricolage-grotesque-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 500; src: url("../vendor/fonts/bricolage-grotesque-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 600; src: url("../vendor/fonts/bricolage-grotesque-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-weight: 300; font-style: normal; src: url("../vendor/fonts/fraunces-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-weight: 400; font-style: normal; src: url("../vendor/fonts/fraunces-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-weight: 400; font-style: italic; src: url("../vendor/fonts/fraunces-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-weight: 500; font-style: normal; src: url("../vendor/fonts/fraunces-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-weight: 600; font-style: normal; src: url("../vendor/fonts/fraunces-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 300; src: url("../vendor/fonts/geist-sans-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 400; src: url("../vendor/fonts/geist-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; src: url("../vendor/fonts/geist-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url("../vendor/fonts/geist-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("../vendor/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; src: url("../vendor/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); }
+
+:root {
+  --canvas: #0a0a0b;
+  --surface: #19191b;
+  --ink: #f4f4f1;
+  --ink-2: #cfcfca;
+  --muted: #8f8f8a;
+  --soft: #6b6b67;
+  --stone: #19191b;
+  --border: #f4f4f1;
+  --hairline: rgba(244, 244, 241, 0.12);
+  --hairline-2: rgba(244, 244, 241, 0.3);
+  --accent: #ffd60a;
+
+  --font-display: "Bricolage Grotesque", "Geist", system-ui, sans-serif;
+  --font-body: "Geist", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme="paper"] {
+  --canvas: #ffffeb; --surface: #f5f0e8; --ink: #1a1a1a; --ink-2: #47423d; --muted: #736f6c; --soft: #94918e;
+  --stone: #e4e4d0; --border: #1a1a1a; --hairline: rgba(26, 26, 26, 0.12); --hairline-2: rgba(26, 26, 26, 0.3); --accent: #ee8712;
+  --font-display: "Fraunces", Georgia, serif;
+}
+:root[data-theme="paper"] .hero, :root[data-theme="paper"] .title { font-weight: 400; }
+
+html, body { background: var(--canvas); margin: 0; }
+body { color: var(--ink); font-family: var(--font-body); -webkit-font-smoothing: antialiased; }
+
+.reveal { font-family: var(--font-body); font-size: 36px; color: var(--ink); }
+.reveal .slides { text-align: left; }
+.reveal .slides section { padding: 0; height: 1080px; box-sizing: border-box; }
+.reveal .slides section, .reveal .slides section > * { top: 0; }
+.reveal .progress { display: none; }
+.reveal .controls { display: none; }
+.reveal .slide-number { display: none; }
+.reveal .backgrounds { background: var(--canvas); }
+
+/* --- stage: every slide is a 1920x1080 stage with a 140px gutter --- */
+.stage { position: absolute; inset: 0; padding: 120px 140px; box-sizing: border-box; display: flex; flex-direction: column; }
+.stage.center { justify-content: center; }
+.stage.bottom { justify-content: flex-end; }
+.stage.full { padding: 0; }
+
+/* --- type --- */
+.eyebrow {
+  font-family: var(--font-body); font-weight: 500; font-size: 20px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--muted); margin: 0 0 28px 0;
+}
+.eyebrow.mono { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0.12em; }
+.hero {
+  font-family: var(--font-display); font-weight: 500; font-size: 148px; line-height: 0.98;
+  letter-spacing: -0.035em; margin: 0; color: var(--ink); text-wrap: balance;
+}
+.hero.small { font-size: 112px; }
+.hero em { font-style: italic; font-weight: 400; }
+.title { font-family: var(--font-display); font-weight: 400; font-size: 84px; line-height: 1.02; letter-spacing: -0.025em; margin: 0; text-wrap: balance; }
+.lead { font-family: var(--font-body); font-weight: 400; font-size: 44px; line-height: 1.35; color: var(--ink-2); max-width: 26ch; margin: 0; }
+.quiet { color: var(--muted); }
+.mono { font-family: var(--font-mono); }
+.num { font-family: var(--font-mono); font-weight: 400; font-variant-numeric: tabular-nums; }
+.accent { color: var(--accent); }
+.rule { height: 1.5px; background: var(--ink); border: 0; margin: 48px 0; width: 120px; }
+
+/* --- source line, bottom-left, tiny --- */
+.source { position: absolute; left: 140px; bottom: 56px; font-family: var(--font-mono); font-size: 16px; color: var(--soft); letter-spacing: 0.02em; }
+.source a { color: inherit; text-decoration: none; }
+
+/* --- canvas / anim hosts --- */
+.anim { position: absolute; inset: 0; }
+.anim canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.anim svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+
+/* fragments used only as step counters: invisible */
+.step { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
+
+/* reveal transitions: we fade, slowly */
+.reveal .slides section.present { transition: none; }
+
+/* --- reduced motion --- */
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+
+/* --- overlays shared by animations --- */
+.caption {
+  position: absolute; font-family: var(--font-body); font-weight: 400; font-size: 26px; color: var(--muted);
+  letter-spacing: 0.01em; opacity: 0; transform: translateY(10px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease);
+}
+.caption.on { opacity: 1; transform: none; }
+.bigword {
+  position: absolute; font-family: var(--font-display); font-weight: 400; letter-spacing: -0.03em; line-height: 1;
+  color: var(--ink); opacity: 0; transform: translateY(12px); transition: opacity 0.8s var(--ease), transform 0.8s var(--ease);
+}
+.bigword.on { opacity: 1; transform: none; }
+
+/* --- speaker notes are plain --- */
+.reveal aside.notes { display: none; }
+
+.sources { font-family: var(--font-body); font-weight: 300; font-size: 22px; line-height: 1.5; color: var(--muted); max-width: 1500px; margin: 0; }
+.sources em { font-style: normal; color: var(--ink-2); }
+
+/* overview (ESC) and unvisited slides stay on paper */
+.reveal-viewport { background: var(--canvas); }
+.reveal .slides section { background: var(--canvas); }
+.photo-credit { position: absolute; left: 140px; bottom: 56px; font-family: var(--font-body); font-weight: 600; font-size: 16px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--soft); }
+
+/* two columns on the sources slide */
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 80px; }
+.sources { font-size: 20px; }
+/* a real photograph beside HTML type: black and white, ink frame, credit under it */
+.reveal .slides section figure.photo-right { position: absolute; left: auto; right: 140px; top: 180px; width: 620px; margin: 0; }
+.photo-right img { display: block; width: 100%; height: 480px; object-fit: cover; filter: grayscale(1) contrast(1.04); border: 1.5px solid var(--ink); box-sizing: border-box; }
+.photo-right figcaption { margin-top: 18px; font-family: var(--font-body); font-weight: 600; font-size: 18px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.stage.center.narrow { padding-right: 860px; }
+
+.reveal .slides section .fragment { opacity: 0; transform: translateY(10px); transition: opacity 0.8s var(--ease), transform 0.8s var(--ease); }
+.reveal .slides section .fragment.visible { opacity: 1; transform: none; }
+.reveal .slides section .step.fragment, .reveal .slides section .step.fragment.visible { opacity: 0; transform: none; }
+
+/* --- The Nice Plates: title names, the URL, the questions slide --- */
+.names { font-family: var(--font-body); font-weight: 400; font-size: 30px; color: var(--ink-2); margin: 56px 0 0; letter-spacing: 0.01em; }
+.url { font-family: var(--font-mono); font-weight: 400; font-size: 40px; color: var(--muted); margin: 48px 0 0; }
+.qa { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 72px; }
+.qa .title { font-size: 112px; font-weight: 500; letter-spacing: -0.035em; }
+.qa .qr { width: 220px; height: 220px; }

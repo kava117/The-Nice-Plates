@@ -1,4 +1,4 @@
-/* What broke, and what we did (slide 11). Three scenes, each built on something real from the project.
+/* What broke, and what we did (slide 10). Three scenes, each built on something real from the project.
      arrival  Memory. render.yaml on GitHub, line 18: "homr needs ~1 GB of RAM; the free plan has 512 MB".
               Three squares to scale by area: the free server, homr, the Azure box. Then line 20, and the
               Azure portal's own pages for the box: 4 GB, and a month of it asleep.

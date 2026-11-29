@@ -5,6 +5,8 @@ This is the file to keep on a USB stick and to upload anywhere that takes slides
 A slide whose last state is not the one to print (a cold open that ends on black, say) picks its
 press with data-backup="N" on its <section>. A slide that shows several pictures in turn lists the
 presses to print, one page each: data-backup="2,4,6".
+A slide whose module holds pictures that no press reaches (the demo's fallback) says how many with
+data-stills="4", and the module's still(n) lays each one out; they print after the slide's own pages.
 Needs the static server: python3 -m http.server 8765 --bind 127.0.0.1"""
 import asyncio, os
 from playwright.async_api import async_playwright
@@ -26,6 +28,9 @@ async def main():
                 await pg.evaluate(f'Reveal.slide({h}, 0, {f})'); await pg.wait_for_timeout(1400)
                 await pg.evaluate('window.__advance(18, 1 / 30)'); await pg.wait_for_timeout(300)
                 path = f'shots/backup/{h:02d}_{f + 1}.png'; await pg.screenshot(path=path, timeout=180000); frames.append(path); print(h, f + 1, flush=True)
+            for k in range(1, await pg.evaluate(f'parseInt(Reveal.getSlide({h}).dataset.stills || "0", 10)') + 1):
+                await pg.evaluate(f'window.__deck.active().still({k})'); await pg.evaluate('window.__advance(1, 1 / 30)'); await pg.wait_for_timeout(300)
+                path = f'shots/backup/{h:02d}_s{k}.png'; await pg.screenshot(path=path, timeout=180000); frames.append(path); print(h, f'still {k}', flush=True)
         await b.close()
     ims = [Image.open(f).convert('RGB') for f in frames]
     ims[0].save('deck-backup.pdf', save_all=True, append_images=ims[1:], resolution=144)

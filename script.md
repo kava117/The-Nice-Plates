@@ -1,5 +1,5 @@
 # The Nice Plates
-Speaker script. [→] means press the right arrow; the counts match the deck (20 presses). About 13 minutes with the opening video and the demo. Anyone can read any part.
+Speaker script. [→] means press the right arrow; the counts match the deck (17 presses). About 12 minutes with the opening video and the demo. Anyone can read any part.
 
 ## open
 (The video plays, about 60 seconds. It ends on "There has to be a better way.")
@@ -29,25 +29,20 @@ We kept coming back to one question. What if the page could listen?
 
 We're The Nice Plates: Madhav, Robert, Ava and Zachary. This is our capstone.
 
-## alive
-This is the same page. (It slides into our site and the yellow line reads it, about four seconds.) You upload a photo, and the site reads it and draws the music again as a real score. Everything on screen from here on is our site.
-
-[→] Press Listen and it plays the piece on a piano while a cursor follows the notes. (Four bars, about ten seconds. Let it play.)
-
-[→] Drag across bars 5 to 8 and you have a passage. After each try you answer yes or not yet. After three correct in a row it offers a faster tempo.
-
-[→] Auto-mark answers for you. It listens through the microphone while you play. (The piano plays the four bars with one wrong note, about ten seconds.) It heard a G sharp where the page says F sharp, and it marked bar 6.
-
-[→] If you don't know what to do next, you ask the coach. It reads your practice record and gives you a next step.
-
-All of this is free. Zachary will show you the site itself.
-
 ## demo
+This is the same page. (It slides into our site and the yellow line reads it, about four seconds.) You upload a photo, and the site reads it and draws the music again as a real score. That score can do the four things the paper couldn't. Zachary will show you.
+
+[→] (The window moves aside for the address and the QR code. Zachary takes over.)
+
 SPEAKER: Zachary
 
-(Live demo, 4 to 5 minutes. Open the site 5 minutes early: the free server sleeps, and the first load can take 40 seconds. If the Wi-Fi or the site fails, press D for the backup recording, and D again to come back.)
+(Live demo, 4 to 5 minutes. Open the site 5 minutes early: the free server sleeps, and the first load can take 40 seconds.)
 
 A path that works: Home, upload a photo, make a passage on Ode to Joy and practice it, let Auto-mark catch a wrong note, ask the coach, then open Progress.
+
+(If the Wi-Fi or the site fails, press D. The deck plays that path by itself over real screens of the site, about 45 seconds. Say the next paragraph over it. D again comes back, and R starts it again.)
+
+(Only after D.) Press Listen and it plays the piece on a piano while a cursor follows the notes. Drag across bars 5 to 8 and you have a passage. After each try you answer yes or not yet, and after three correct in a row it offers a faster tempo. Auto-mark answers for you. It listens through the microphone while you play. Here it heard a G sharp where the page says F sharp, and it marked bar 6. If you don't know what to do next, you ask the coach. It reads your practice record and gives you a next step.
 
 ## system
 This is the whole system on one page. Your browser talks to one Flask app on Render's free tier. Flask talks to homr on Azure, to Claude, and to a Postgres database on Neon.

@@ -1,4 +1,4 @@
-/* How it fits together (slide 7): the whole system on one page, and two trips through it.
+/* How it fits together (slide 6): the whole system on one page, and two trips through it.
      arrival  the five parts and the wires between them; homr is asleep (0 replicas, like the real box)
      press 1  an upload: the photo goes browser -> Flask -> homr, the notes come back, Postgres keeps
               them, the browser draws the score; then the dashed path, Claude, for a page homr can't read

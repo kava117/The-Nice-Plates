@@ -1585,7 +1585,7 @@
     ctx.restore();
   }
 
-  // js/anim/alive.js
+  // js/anim/demo.js
   var A = real_default.app;
   var VW = A.vw;
   var VH = A.vh;
@@ -1593,11 +1593,13 @@
   var BAR = 36;
   var C = { x: W / 2, y: 132 + VH * BASE / 2 };
   var SHOTS = {
-    // the camera: zoom, and the page point at the middle of the stage
-    wide: { z: 1, cx: VW / 2, cy: VH / 2 },
-    listen: { z: 1.2, cx: 664, cy: 398 },
-    passage: { z: 1.42, cx: 666, cy: 464 },
-    coach: { z: 1.38, cx: 648, cy: 420 }
+    // the camera: zoom, the page point at the middle, and how far the middle is moved
+    wide: { z: 1, cx: VW / 2, cy: VH / 2, ox: 0, oy: 0 },
+    card: { z: 0.625, cx: VW / 2, cy: VH / 2, ox: 380, oy: -7 },
+    // the window beside "Live demo": 880 wide, from x 900
+    listen: { z: 1.2, cx: 664, cy: 398, ox: 0, oy: 0 },
+    passage: { z: 1.42, cx: 666, cy: 464, ox: 0, oy: 0 },
+    coach: { z: 1.38, cx: 648, cy: 420, ox: 0, oy: 0 }
   };
   var BPM2 = 100;
   var SPQ = 60 / BPM2;
@@ -1612,9 +1614,20 @@
   var P2 = ["p2-1", "p2-2", "p2-3"];
   var COACH_BG = "#faf3e1";
   var ANS = [166, 380];
-  function alive(host, opts, env) {
+  var PATH = [900, 12400, 11400, 16400];
+  function demo(host, opts, env) {
     const { ctx, resize } = makeCanvas(host, env.scale);
-    let paper = null, have = false, cur = 0, entered = false;
+    const qr = new Image();
+    qr.src = "assets/qr-site.svg";
+    const video = document.createElement("video");
+    video.preload = "auto";
+    video.playsInline = true;
+    let hasVideo = false;
+    video.addEventListener("loadeddata", () => {
+      hasVideo = true;
+    });
+    video.src = opts.src || "assets/video/demo-backup.mp4";
+    let paper = null, have = false, cur = 0, entered = false, bk = false;
     const S = {
       in: 0,
       P: { ...PAGE0 },
@@ -1622,6 +1635,8 @@
       dock: 0,
       conv: 0,
       cam: { ...SHOTS.wide },
+      card: 0,
+      back: 0,
       p1: 0,
       k: [0, 0, 0],
       rd: 0,
@@ -1653,7 +1668,7 @@
       if (entered) begin(cur);
     });
     const k = () => BASE * S.cam.z;
-    const toStage = (x, y) => ({ x: C.x + (x - S.cam.cx) * k(), y: C.y + (y - S.cam.cy) * k() });
+    const toStage = (x, y) => ({ x: C.x + S.cam.ox + (x - S.cam.cx) * k(), y: C.y + S.cam.oy + (y - S.cam.cy) * k() });
     const shotTo = (name, dur = 1.1) => tw.to(S.cam, SHOTS[name], dur, ease.cubicInOut);
     const CARD = A.p0.score;
     function docked() {
@@ -1674,7 +1689,7 @@
       if (S.win <= 3e-3) return;
       ctx.save();
       ctx.globalAlpha *= S.win;
-      ctx.translate(C.x, C.y + (1 - S.win) * 26);
+      ctx.translate(C.x + S.cam.ox, C.y + S.cam.oy + (1 - S.win) * 26);
       ctx.scale(k(), k());
       ctx.translate(-S.cam.cx, -S.cam.cy);
       ctx.save();
@@ -1704,8 +1719,8 @@
       ctx.restore();
       windowBar(ctx, 0, 0, VW, VH, { bar: BAR / BASE, r: 9, lw: 1.5 / k() });
       ctx.restore();
-      const a = toStage(0, 0);
-      zone(ctx, a.x, a.y, VW * k(), VH * k(), "app");
+      const a = toStage(0, 0), bar = BAR * S.cam.z;
+      zone(ctx, a.x, a.y - bar, VW * k(), VH * k() + bar, "app");
     }
     function cursor() {
       if (S.curA <= 3e-3) return;
@@ -1814,6 +1829,36 @@
       });
       ctx.restore();
     }
+    function card() {
+      if (S.card <= 3e-3) return;
+      const part2 = (a, b) => sm(a, b, S.card);
+      ctx.save();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.save();
+      ctx.globalAlpha *= part2(0, 0.6);
+      ctx.font = `500 148px ${DISPLAY}`;
+      ctx.letterSpacing = "-0.035em";
+      ctx.fillStyle = INK;
+      ft(ctx, "Live demo", 140, 470 + (1 - part2(0, 0.6)) * 12);
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha *= part2(0.18, 0.78);
+      ctx.font = '400 30px "JetBrains Mono"';
+      ctx.letterSpacing = "0px";
+      ctx.fillStyle = MUTED;
+      ft(ctx, "the-nice-plates-gmgx.onrender.com", 144, 548 + (1 - part2(0.18, 0.78)) * 12);
+      ctx.restore();
+      if (qr.complete && qr.naturalWidth) {
+        const a = part2(0.36, 1);
+        ctx.save();
+        ctx.globalAlpha *= a;
+        ctx.drawImage(qr, 140, 640 + (1 - a) * 12, 240, 240);
+        zone(ctx, 140, 640, 240, 240, "qr");
+        ctx.restore();
+      }
+      ctx.restore();
+    }
     function draw(dt) {
       tw.update(dt);
       T += dt;
@@ -1872,13 +1917,40 @@
         }
       }
       kicker(ctx, "The same page", S.in * (1 - S.win));
+      card();
       pill();
       if (S.ptr.a > 3e-3) {
         const p = toStage(S.ptr.x, S.ptr.y);
         pointer(ctx, p.x, p.y, S.ptr.a * S.win, S.ptr.down);
       }
+      if (S.back > 3e-3) {
+        ctx.save();
+        ctx.globalAlpha *= S.back;
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, W, H);
+        try {
+          ctx.drawImage(video, 0, 0, W, H);
+        } catch (e) {
+        }
+        ctx.restore();
+      }
     }
-    const loop = new Loop(draw);
+    const drawLoop = () => {
+      if (S.lo) {
+        const tot = N58.reduce((a, m) => a + m.q, 0), at2 = S.lo.v * tot;
+        let acc = 0, i = 0;
+        for (; i < N58.length - 1; i++) {
+          if (at2 < acc + N58[i].q) break;
+          acc += N58[i].q;
+        }
+        S.curX += (N58[i].x - S.curX) * 0.5;
+        S.curY = N58[i].top;
+      }
+    };
+    const loop = new Loop((dt) => {
+      drawLoop();
+      draw(dt);
+    });
     const move = (to, dur = 0.75) => {
       tw.to(S.ptr, { a: 1 }, 0.25, ease.linear);
       tw.to(S.ptr, { x: to.x, y: to.y }, dur, ease.cubicInOut);
@@ -1905,17 +1977,24 @@
       }
       stopSound = play(list, BPM2);
     }
-    function set(n) {
+    function lay(n, onCard) {
+      const d = paper ? docked() : null;
+      Object.assign(S, { lo: null, in: 1, win: 1, dock: 1, conv: 1, card: onCard ? 1 : 0, p1: n >= 2 ? 1 : 0, rd: 0, vd: n >= 3 ? 1 : 0, press: 0, curA: 0, sel: 0, loop: -1, pill: 0, heard: 0, ring: 0, coach: n >= 4 ? 1 : 0, think: 0, ans: n >= 4 ? 1 : 0 });
+      S.k = [0, 0, n >= 2 ? 1 : 0];
+      S.P = { ...d || PAGE0, a: 0 };
+      S.ptr = { x: 1180, y: 900, a: 0, down: 0 };
+      S.cam = { ...SHOTS[onCard ? "card" : n >= 4 ? "coach" : n >= 2 ? "passage" : n >= 1 ? "listen" : "wide"] };
+    }
+    const quiet = () => {
       tw.clear();
       timers = [];
       stopSound();
       hear = null;
-      const d = paper ? docked() : null;
-      Object.assign(S, { lo: null, in: 1, win: 1, dock: 1, conv: 1, p1: n >= 2 ? 1 : 0, rd: 0, vd: n >= 3 ? 1 : 0, press: 0, curA: 0, sel: 0, loop: -1, pill: 0, heard: 0, ring: 0, coach: n >= 4 ? 1 : 0, think: 0, ans: n >= 4 ? 1 : 0 });
-      S.k = [0, 0, n >= 2 ? 1 : 0];
-      S.P = { ...d || PAGE0, a: 0 };
-      S.ptr = { x: 1180, y: 900, a: 0, down: 0 };
-      S.cam = { ...SHOTS[n >= 4 ? "coach" : n >= 2 ? "passage" : n >= 1 ? "listen" : "wide"] };
+    };
+    function set(n) {
+      quiet();
+      bk = false;
+      lay(0, n >= 1);
     }
     function arrive() {
       if (!paper) return;
@@ -1938,7 +2017,14 @@
         sfx.note(81, 0.5, 0.7);
       });
     }
-    function forward(n) {
+    function toCard() {
+      quiet();
+      lay(0, false);
+      shotTo("card", 1.15);
+      sfx.sweep(0.8, 0.35, false);
+      later(700, () => tw.to(S, { card: 1 }, 0.9, ease.linear));
+    }
+    function part(n) {
       if (n === 1) {
         shotTo("listen");
         const r = A.p0.els.play;
@@ -2039,23 +2125,21 @@
         later(3e3, () => tw.to(S, { ans: 1 }, 1.5, ease.cubicInOut));
       }
     }
-    const drawLoop = () => {
-      if (S.lo) {
-        const tot = N58.reduce((a, m) => a + m.q, 0), at2 = S.lo.v * tot;
-        let acc = 0, i = 0;
-        for (; i < N58.length - 1; i++) {
-          if (at2 < acc + N58[i].q) break;
-          acc += N58[i].q;
-        }
-        S.curX += (N58[i].x - S.curX) * 0.5;
-        S.curY = N58[i].top;
-      }
-    };
-    const drawAll = (dt) => {
-      drawLoop();
-      draw(dt);
-    };
-    loop.fn = drawAll;
+    function fallback() {
+      const cam = { ...S.cam }, c = S.card;
+      quiet();
+      lay(0, false);
+      S.cam = cam;
+      S.card = c;
+      bk = true;
+      tw.to(S, { card: 0 }, 0.3, ease.linear);
+      shotTo("wide", PATH[0] / 1e3);
+      let at2 = 0;
+      PATH.forEach((ms, i) => {
+        at2 += ms;
+        later(at2, () => part(i + 1));
+      });
+    }
     function begin(step) {
       set(step);
       if (step === 0) arrive();
@@ -2065,6 +2149,7 @@
         resize();
         cur = step;
         entered = true;
+        S.back = 0;
         play([], BPM2);
         if (have) begin(step);
         loop.start();
@@ -2072,144 +2157,59 @@
       step(n, dir) {
         cur = n;
         if (!have) return;
-        if (dir < 0) return set(n);
-        forward(n);
+        if (S.back > 3e-3) {
+          video.pause();
+          S.back = 0;
+        }
+        if (dir < 0 || bk || n !== 1) return set(n);
+        toCard();
       },
       leave() {
-        timers = [];
-        stopSound();
-        hear = null;
+        quiet();
         entered = false;
-        loop.stop();
-      },
-      replay() {
-        if (!have) return;
-        if (cur === 1) {
-          set(1);
-          listen(N14, { cursor: true, done: () => tw.to(S, { curA: 0 }, 0.6, ease.linear) });
-        } else if (cur === 3) {
-          set(2);
-          forward(3);
-        } else {
-          set(cur);
-          if (cur === 0) arrive();
-        }
-      },
-      mute() {
-        stopSound();
-        hear = null;
-      }
-    };
-  }
-
-  // js/anim/demo.js
-  var PAGES = ["app/welcome.png", "app/home.png", "app/library.png", "app/p0.png", "app/progress.png", "app/review.png"];
-  var WIN2 = { x: 900, y: 290, w: 880, h: 550 };
-  var HOLD = 3.4;
-  var FADE = 0.7;
-  function demo(host, opts, env) {
-    const { ctx, resize } = makeCanvas(host, env.scale);
-    const qr = new Image();
-    qr.src = "assets/qr-site.svg";
-    const ims = PAGES.map(pic);
-    const video = document.createElement("video");
-    video.preload = "auto";
-    video.playsInline = true;
-    let hasVideo = false;
-    video.addEventListener("loadeddata", () => {
-      hasVideo = true;
-    });
-    video.src = opts.src || "assets/video/demo-backup.mp4";
-    const S = { in: 0, back: 0 };
-    const tw = new Tweens();
-    let T = 0;
-    function draw(dt) {
-      tw.update(dt);
-      T += dt;
-      ctx.fillStyle = PAPER;
-      ctx.fillRect(0, 0, W, H);
-      kicker(ctx, "On the live site", S.in);
-      ctx.save();
-      ctx.globalAlpha *= S.in * (1 - S.back);
-      ctx.font = `500 148px ${DISPLAY}`;
-      ctx.letterSpacing = "-0.035em";
-      ctx.fillStyle = INK;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "alphabetic";
-      ft(ctx, "Live demo", 140, 470);
-      ctx.letterSpacing = "0px";
-      ctx.font = '400 30px "JetBrains Mono"';
-      ctx.fillStyle = MUTED;
-      ft(ctx, "the-nice-plates-gmgx.onrender.com", 144, 548);
-      if (qr.complete && qr.naturalWidth) {
-        ctx.drawImage(qr, 140, 640, 240, 240);
-        zone(ctx, 140, 640, 240, 240, "qr");
-      }
-      const t = Math.max(0, T - 0.6), i = Math.floor(t / HOLD) % ims.length, f = Math.max(0, t % HOLD - (HOLD - FADE)) / FADE, x = WIN2.x + (1 - ease.expoOut(S.in)) * 50;
-      if (ok(ims[i])) ctx.drawImage(ims[i], x, WIN2.y, WIN2.w, WIN2.h);
-      const nx = ims[(i + 1) % ims.length];
-      if (f > 0 && ok(nx)) {
-        ctx.save();
-        ctx.globalAlpha *= f;
-        ctx.drawImage(nx, x, WIN2.y, WIN2.w, WIN2.h);
-        ctx.restore();
-      }
-      windowBar(ctx, x, WIN2.y, WIN2.w, WIN2.h, { bar: 34 });
-      zone(ctx, WIN2.x, WIN2.y - 34, WIN2.w, WIN2.h + 34, "site");
-      ctx.restore();
-      if (S.back > 3e-3) {
-        ctx.save();
-        ctx.globalAlpha *= S.back;
-        ctx.fillStyle = "#000";
-        ctx.fillRect(0, 0, W, H);
-        if (hasVideo) {
-          try {
-            ctx.drawImage(video, 0, 0, W, H);
-          } catch (e) {
-          }
-        } else {
-          label(ctx, "Backup recording", W / 2, H / 2 - 18, { align: "center", size: 22 });
-          ctx.font = '400 20px "JetBrains Mono"';
-          ctx.fillStyle = SOFT;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ft(ctx, "assets/video/demo-backup.mp4", W / 2, H / 2 + 22);
-        }
-        ctx.restore();
-      }
-    }
-    const loop = new Loop(draw);
-    return {
-      enter() {
-        resize();
-        tw.clear();
-        S.in = 0;
-        S.back = 0;
-        T = 0;
-        tw.to(S, { in: 1 }, 0.9, ease.linear);
-        loop.start();
-      },
-      step() {
-      },
-      leave() {
+        bk = false;
         video.pause();
         loop.stop();
       },
       backup() {
-        const on = S.back < 0.5;
-        tw.to(S, { back: on ? 1 : 0 }, 0.4, ease.linear);
-        if (on && hasVideo && !window.__MANUAL) {
-          video.currentTime = 0;
-          video.play().catch(() => {
-          });
-        } else video.pause();
+        if (!have) return;
+        if (hasVideo) {
+          const on = S.back < 0.5;
+          tw.to(S, { back: on ? 1 : 0 }, 0.4, ease.linear);
+          if (on && !window.__MANUAL) {
+            video.currentTime = 0;
+            video.play().catch(() => {
+            });
+          } else video.pause();
+        } else if (bk) set(cur);
+        else fallback();
       },
       replay() {
-        if (S.back > 0.5 && hasVideo) {
+        if (!have) return;
+        if (S.back > 0.5) {
           video.currentTime = 0;
           video.play().catch(() => {
           });
+          return;
         }
+        if (bk) {
+          set(cur);
+          fallback();
+          return;
+        }
+        set(0);
+        if (cur === 0) arrive();
+        else toCard();
+      },
+      mute() {
+        stopSound();
+      },
+      /* for the PDF backup: the fallback at rest after part n (1 Listen, 2 the passage, 3 Auto-mark, 4 the coach) */
+      still(n) {
+        if (!have) return;
+        quiet();
+        lay(n, false);
+        bk = true;
       }
     };
   }
@@ -2999,10 +2999,10 @@
   var PRS = Object.entries(real_default.prs).filter(([, p]) => p.at).map(([n, p]) => ({ n: +n, ...p, d: Math.floor((local(Date.parse(p.at)) - DAY0) / 864e5) })).sort((a, b) => a.d - b.d);
   var MERGED = 35;
   var SHOW = [6, 7, 4, 12, 21, 28].filter((n) => real_default.prs[n]);
-  var WIN3 = { x: 140, y: 190, w: 800, h: 434 };
+  var WIN2 = { x: 140, y: 190, w: 800, h: 434 };
   var REPO = { x: 1e3, y: 190, w: 780, h: 434 };
-  var KS = WIN3.w / CM.w;
-  var VIEW = WIN3.h / KS;
+  var KS = WIN2.w / CM.w;
+  var VIEW = WIN2.h / KS;
   var FILES3 = [...CM.tiles.map((t) => "gh/" + t.f), "gh/repo.png", ...SHOW.map((n) => `gh/pr-${n}.png`)];
   var GH = "#0d1117";
   var WEEK1 = 6 / (DAYS + 1);
@@ -3052,10 +3052,10 @@
       scroll += v;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      ctx.rect(WIN2.x, WIN2.y, WIN2.w, WIN2.h);
       ctx.clip();
       ctx.fillStyle = GH;
-      ctx.fillRect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      ctx.fillRect(WIN2.x, WIN2.y, WIN2.w, WIN2.h);
       const fast = Math.abs(v) / Math.max(dt, 1e-3) > 1400, pass = fast ? [-0.5, 0, 0.5] : [0];
       pass.forEach((o) => {
         ctx.globalAlpha = S.in * (1 - S.list) * (fast ? 0.42 : 1);
@@ -3063,14 +3063,14 @@
           if (t.y + t.h < scroll - 40 || t.y > scroll + VIEW + 40) return;
           const im = pic("gh/" + t.f);
           if (!ok(im)) return;
-          ctx.drawImage(im, WIN3.x, WIN3.y + (t.y - scroll) * KS + o * v * 0.6, WIN3.w, t.h * KS);
+          ctx.drawImage(im, WIN2.x, WIN2.y + (t.y - scroll) * KS + o * v * 0.6, WIN2.w, t.h * KS);
         });
       });
       ctx.globalAlpha = S.in * (1 - S.list);
       if (n < N) {
-        const top = WIN3.y + ((n > 0 ? row.y : row.y + row.h) - scroll) * KS;
+        const top = WIN2.y + ((n > 0 ? row.y : row.y + row.h) - scroll) * KS;
         ctx.fillStyle = GH;
-        ctx.fillRect(WIN3.x, WIN3.y, WIN3.w, Math.max(0, top - WIN3.y - 2));
+        ctx.fillRect(WIN2.x, WIN2.y, WIN2.w, Math.max(0, top - WIN2.y - 2));
       }
       ctx.restore();
     }
@@ -3078,18 +3078,18 @@
       if (S.list <= 3e-3) return;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      ctx.rect(WIN2.x, WIN2.y, WIN2.w, WIN2.h);
       ctx.clip();
       ctx.globalAlpha *= S.list;
       ctx.fillStyle = GH;
-      ctx.fillRect(WIN3.x, WIN3.y, WIN3.w, WIN3.h);
+      ctx.fillRect(WIN2.x, WIN2.y, WIN2.w, WIN2.h);
       SHOW.forEach((n, i) => {
         const a = S.row[i];
         if (a <= 3e-3) return;
-        const p = real_default.prs[n], h = WIN3.w * p.h / p.w, y = WIN3.y + 14 + i * (h + 5);
+        const p = real_default.prs[n], h = WIN2.w * p.h / p.w, y = WIN2.y + 14 + i * (h + 5);
         ctx.save();
         ctx.globalAlpha *= a;
-        put(ctx, pic(`gh/pr-${n}.png`), WIN3.x + (1 - ease.expoOut(a)) * 40, y, WIN3.w, h);
+        put(ctx, pic(`gh/pr-${n}.png`), WIN2.x + (1 - ease.expoOut(a)) * 40, y, WIN2.w, h);
         ctx.restore();
       });
       ctx.restore();
@@ -3114,7 +3114,7 @@
       lastN = n;
       ctx.save();
       ctx.globalAlpha *= S.in;
-      bar(WIN3, S.list > 0.5 ? "github.com/kava117/The-Nice-Plates/pulls" : "github.com/kava117/The-Nice-Plates/commits/main", 1);
+      bar(WIN2, S.list > 0.5 ? "github.com/kava117/The-Nice-Plates/pulls" : "github.com/kava117/The-Nice-Plates/commits/main", 1);
       bar(REPO, "github.com/kava117/The-Nice-Plates", 1);
       const rp = pic("gh/repo.png"), rs = rp.naturalWidth / REPO.w;
       ctx.fillStyle = GH;
@@ -3127,7 +3127,7 @@
       ctx.globalAlpha *= S.in;
       ctx.strokeStyle = rgba(INK, 0.3);
       ctx.lineWidth = 1;
-      [WIN3, REPO].forEach((r) => {
+      [WIN2, REPO].forEach((r) => {
         rrect(ctx, r.x + 0.5, r.y - 39.5, r.w - 1, r.h + 39, 8);
         ctx.stroke();
         zone(ctx, r.x, r.y - 40, r.w, r.h + 40, "window");
@@ -4145,7 +4145,7 @@
   }
 
   // js/deck.js
-  var registry = { paywall, page, alive, demo, system, free, thennow, rhythm, struggles, next };
+  var registry = { paywall, page, demo, system, free, thennow, rhythm, struggles, next };
   var instances = /* @__PURE__ */ new WeakMap();
   var active = null;
   var activeSlide = null;
@@ -4286,7 +4286,7 @@
     Reveal.addKeyBinding({ keyCode: 109, key: "-", description: "Nudge down" }, () => hotkey("down"));
     Reveal.addKeyBinding({ keyCode: 82, key: "r", description: "Replay" }, () => hotkey("replay"));
     Reveal.addKeyBinding({ keyCode: 77, key: "m", description: "Sound on or off" }, () => hotkey("mute"));
-    Reveal.addKeyBinding({ keyCode: 68, key: "d", description: "Demo: play the backup recording" }, () => hotkey("backup"));
+    Reveal.addKeyBinding({ keyCode: 68, key: "d", description: "Demo: play the fallback, for when the site is down" }, () => hotkey("backup"));
     Reveal.addKeyBinding({ keyCode: 88, key: "x", description: "Show or hide frames for photographs not added yet" }, () => {
       window.__SHOW_SLOTS = !window.__SHOW_SLOTS;
     });

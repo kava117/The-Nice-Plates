@@ -1,4 +1,4 @@
-/* Then and now (slide 9). Robert's whiteboard from the Sep 21 meeting fills the stage. One press: it steps
+/* Then and now (slide 8). Robert's whiteboard from the Sep 21 meeting fills the stage. One press: it steps
    to the left, today's Home slides in beside it, and four hairlines join what was drawn to what was
    built: the sidebar, the piece tiles, time practiced, the streak. Under each picture, the commit that
    put it there, as GitHub shows it. Points are fractions of each picture. */

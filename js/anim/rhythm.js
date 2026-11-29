@@ -1,4 +1,4 @@
-/* Ten weeks (slide 10). Everything here is the team's real GitHub history, Sep 16 to Nov 23.
+/* Ten weeks (slide 9). Everything here is the team's real GitHub history, Sep 16 to Nov 23.
      arrival  the repository's front page, and its commit list at the first week (Sep 16 to 21);
               under them the ten weeks as one axis, with the plan from the team contract (a meeting every
               Monday and Thursday) as an even row of ticks

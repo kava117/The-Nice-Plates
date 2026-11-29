@@ -12,12 +12,12 @@
        leave()        the slide was left: stop the loop
        replay?()      R: run the arrival again        nudge?(dir)  + / -: adjust a live value
        mute?()        M was pressed (the engine has already switched the sound off or on): stop whatever is sounding
+       backup?()      D: the demo slide's fallback, on or off
      }
    Register every module in `registry` below. */
 
 import paywall from './anim/paywall.js';
 import page from './anim/page.js';
-import alive from './anim/alive.js';
 import demo from './anim/demo.js';
 import system from './anim/system.js';
 import free from './anim/free.js';
@@ -27,7 +27,7 @@ import struggles from './anim/struggles.js';
 import next from './anim/next.js';
 import { score, sound, play } from './anim/tnp.js';
 
-const registry = { paywall, page, alive, demo, system, free, thennow, rhythm, struggles, next };
+const registry = { paywall, page, demo, system, free, thennow, rhythm, struggles, next };
 
 const instances = new WeakMap();
 let active = null, activeSlide = null, lastStep = 0, chord = () => {};
@@ -122,7 +122,7 @@ window.addEventListener('load', () => {
   Reveal.addKeyBinding({ keyCode: 109, key: '-', description: 'Nudge down' }, () => hotkey('down'));
   Reveal.addKeyBinding({ keyCode: 82, key: 'r', description: 'Replay' }, () => hotkey('replay'));
   Reveal.addKeyBinding({ keyCode: 77, key: 'm', description: 'Sound on or off' }, () => hotkey('mute'));
-  Reveal.addKeyBinding({ keyCode: 68, key: 'd', description: 'Demo: play the backup recording' }, () => hotkey('backup'));
+  Reveal.addKeyBinding({ keyCode: 68, key: 'd', description: 'Demo: play the fallback, for when the site is down' }, () => hotkey('backup'));
   Reveal.addKeyBinding({ keyCode: 88, key: 'x', description: 'Show or hide frames for photographs not added yet' }, () => { window.__SHOW_SLOTS = !window.__SHOW_SLOTS; });
   // Reveal drops shifted keys, so a real '+' (Shift and '=') needs its own listener
   document.addEventListener('keydown', e => {

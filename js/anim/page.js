@@ -6,7 +6,7 @@
               next and nothing answers. Each leaves a cross in the strip under the page.
               Press 3: nine of ten guitars go dark (Fender: 9 in 10 quit in a year).
    mode=close (last line): the final four bars play themselves out under "Now it listens."
-   The same page comes alive in alive.js. Yellow means one thing: what the app reads or hears. */
+   The same page turns up inside the app in demo.js. Yellow means one thing: what the app reads or hears. */
 import { W, H, makeCanvas, ease, clamp, lerp, Loop, Tweens, PAPER, INK, CHAR, MUTED, SOFT, ACCENT, DISPLAY, kicker, label, ft, zone, rgba, sm, icon, cross } from './util.js';
 import { score, paperTex, PAD, RS, play, BPM, rrect, sound, SHOT, PAGE0, bend, pageAt, drawPage } from './tnp.js';
 import { sfx } from './sfx.js';

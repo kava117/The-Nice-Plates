@@ -12,19 +12,64 @@ POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 
 if POSTGRES:
     import psycopg
+    from psycopg.pq import TransactionStatus
     from psycopg.rows import dict_row
-    from psycopg_pool import ConnectionPool, PoolTimeout
     IntegrityError = (sqlite3.IntegrityError, psycopg.IntegrityError)
-    # A new connection to Neon costs about half a second and a page asks for up to eight, so they're
-    # reused while active, then closed (min_size=0, max_idle=45) before Neon auto-suspends (~5 min)
-    # so idle sockets don't turn stale. connect_timeout=10 covers Neon's cold wake-up.
+    # connect_timeout=10 covers Neon's cold wake-up; the keepalives make a dropped socket fail in
+    # seconds instead of hanging. No prepared statements, which Neon's pooler may not keep.
     _PG_KWARGS = {"row_factory": dict_row, "prepare_threshold": None,
                   "connect_timeout": 10, "keepalives": 1, "keepalives_idle": 10,
                   "keepalives_interval": 3, "keepalives_count": 3, "tcp_user_timeout": 5000}
-    POOL = ConnectionPool(DATABASE_URL, min_size=0, max_size=16, max_idle=45, reconnect_timeout=30,
-                          open=True, kwargs=_PG_KWARGS, check=ConnectionPool.check_connection)
 else:
     IntegrityError = sqlite3.IntegrityError
+
+def _close(conn):
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+class _Kept:
+    """Open Postgres connections kept for reuse, with no background threads. A new one costs
+    about 0.7 s from Render and a page asks for up to eight. One idle for IDLE_SECONDS is closed
+    instead of reused, because Neon suspends after ~5 idle minutes and its sockets go stale.
+    (psycopg_pool timed out on every request on Render on Nov 30, so each query waited 10 s.)"""
+    IDLE_SECONDS = 30
+    MAX = 16
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.idle = []   # (connection, when it was put back), newest last
+    def get(self):
+        """A kept connection and True, or a new one and False."""
+        now, conn, stale = time.monotonic(), None, []
+        with self.lock:
+            while self.idle:
+                c, since = self.idle.pop()
+                if now - since < self.IDLE_SECONDS and not c.closed:
+                    conn = c
+                    break
+                stale.append(c)
+        for c in stale:
+            _close(c)
+        if conn is not None:
+            return conn, True
+        return psycopg.connect(DATABASE_URL, **_PG_KWARGS), False
+    def put(self, conn):
+        if conn.closed or conn.broken or conn.info.transaction_status != TransactionStatus.IDLE:
+            return _close(conn)
+        now = time.monotonic()
+        with self.lock:
+            old = [c for c, t in self.idle if now - t >= self.IDLE_SECONDS]
+            self.idle = [(c, t) for c, t in self.idle if now - t < self.IDLE_SECONDS]
+            keep = len(self.idle) < self.MAX
+            if keep:
+                self.idle.append((conn, now))
+        for c in old:
+            _close(c)
+        if not keep:
+            _close(conn)
+
+KEPT = _Kept()
 
 PG_REWRITES = [
     (re.compile(r"INTEGER PRIMARY KEY AUTOINCREMENT", re.I), "SERIAL PRIMARY KEY"),
@@ -64,38 +109,45 @@ class Result:
         return [Row({k: plain(v) for k, v in row.items()}) for row in self.cursor.fetchall()] if self.cursor.description else []
 
 class PostgresDB:
-    """the slice of sqlite3.Connection this file uses, on a Postgres connection from the pool"""
+    """the slice of sqlite3.Connection this file uses, on a kept or new Postgres connection"""
     def __init__(self):
+        self.conn, self._reused = KEPT.get()
+    def _first(self, run):
+        """Runs a statement. If it is the first on a kept connection and the connection died
+        while idle, runs it once more on a new connection."""
+        if not self._reused:
+            return run()
+        self._reused = False
         try:
-            self.conn = POOL.getconn(timeout=10)
-            self._direct = False
-        except PoolTimeout:
+            return run()
+        except psycopg.OperationalError:
+            _close(self.conn)
             self.conn = psycopg.connect(DATABASE_URL, **_PG_KWARGS)
-            self._direct = True
+            return run()
     def execute(self, sql, params=()):
         if sql.strip().upper() == "BEGIN IMMEDIATE":
             return Result(self.conn.cursor())   # Postgres opens the transaction by itself
         sql = translate(sql)
         returning = re.match(r"\s*INSERT INTO (\w+)", sql, re.I)
         if returning and returning.group(1).lower() != "session_pieces" and "RETURNING" not in sql.upper() and "ON CONFLICT" not in sql.upper():
-            cursor = self.conn.execute(sql + " RETURNING id", params)   # sqlite's lastrowid
+            cursor = self._first(lambda: self.conn.execute(sql + " RETURNING id", params))   # sqlite's lastrowid
             return Result(cursor, cursor.fetchone()["id"])
-        return Result(self.conn.execute(sql, params))
+        return Result(self._first(lambda: self.conn.execute(sql, params)))
     def executemany(self, sql, rows):
-        with self.conn.cursor() as cursor:
-            cursor.executemany(translate(sql), list(rows))
+        rows = list(rows)
+        def run():
+            with self.conn.cursor() as cursor:
+                cursor.executemany(translate(sql), rows)
+        self._first(run)
     def executescript(self, script):
         script = re.sub(r"--[^\n]*", "", script)   # comments may hold a ";"
         for statement in script.split(";"):
             if statement.strip():
-                self.conn.execute(translate(statement))
+                self._first(lambda: self.conn.execute(translate(statement)))
     def commit(self): self.conn.commit()
     def rollback(self): self.conn.rollback()
     def close(self):
-        if getattr(self, "_direct", False):
-            self.conn.close()
-        else:
-            POOL.putconn(self.conn)   # back to the pool, not closed
+        KEPT.put(self.conn)   # kept for the next query, or closed if it's broken
 
 #helper to get the database and enable references (foreign keys) properly
 # If Postgres can't be reached, pages are served from a local SQLite file (FALLBACK_DB) with the
@@ -360,27 +412,10 @@ def getOrCreateGoogleUser(sub, name, email, email_verified=False):
         return {"id": cur.lastrowid, "name": name, "email": email}
 
 def ping():
-    """Raises unless the database answers within a few seconds (for /healthz).
-    While Postgres is down this checks the fallback file, which is what pages are using."""
-    if using_fallback():
-        with get_db() as database:
-            database.execute("SELECT 1")
-        return
-    if POSTGRES:
-        try:
-            try:
-                with POOL.connection(timeout=5) as conn:
-                    conn.execute("SELECT 1")
-            except PoolTimeout:
-                with psycopg.connect(DATABASE_URL, **_PG_KWARGS) as conn:
-                    conn.execute("SELECT 1")
-        except Exception:
-            _mark_down()   # pages switch to the fallback, so the instance is still healthy
-            with get_db() as database:
-                database.execute("SELECT 1")
-    else:
-        with get_db() as database:
-            database.execute("SELECT 1")
+    """Raises unless the database pages are using answers (for /healthz). If Postgres can't be
+    reached, connect() has already switched pages to the fallback file, so that is what's checked."""
+    with get_db() as database:
+        database.execute("SELECT 1")
 
 def getPieces(user_id):
     with get_db() as database:

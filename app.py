@@ -23,6 +23,24 @@ app = Flask(
     template_folder="music-app-home/templates",
 )
 app.register_blueprint(api)
+
+class RetryOnFallback:
+    """A GET that failed because Postgres went away during it runs once more, now on the
+    fallback database, so the visitor gets the page instead of an error."""
+    def __init__(self, wsgi):
+        self.wsgi = wsgi
+    def __call__(self, environ, start_response):
+        if environ.get("REQUEST_METHOD") not in ("GET", "HEAD") or database.using_fallback():
+            return self.wsgi(environ, start_response)
+        held = []
+        body = self.wsgi(environ, lambda *args: held.append(args))
+        if held and held[0][0].startswith("500") and database.using_fallback():
+            getattr(body, "close", lambda: None)()
+            return self.wsgi(environ, start_response)
+        start_response(*held[0])
+        return body
+
+app.wsgi_app = RetryOnFallback(app.wsgi_app)
 secret = os.environ.get("SECRET_KEY")
 if not secret and os.environ.get("RENDER"):   # Render sets RENDER; "dev-only" is public, so anyone could sign in as anyone
     raise RuntimeError("SECRET_KEY is not set. Add it in the Render dashboard under Environment.")

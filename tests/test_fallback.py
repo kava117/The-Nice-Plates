@@ -1,4 +1,5 @@
 """Postgres unreachable: every page still opens, from the local fallback file with the starter pieces."""
+import psycopg
 import pytest
 
 from support import db, flask_app
@@ -40,3 +41,19 @@ def test_sample_user_can_open_ode_to_joy(pg_down):
 
 def test_fallback_ids_never_match_a_postgres_user(pg_down):
     assert db.demoUser() > 1_000_000_000
+
+
+class DiesMidRequest:
+    """Connects, then the first query finds Postgres gone."""
+    def execute(self, *args):
+        raise psycopg.OperationalError("server closed the connection unexpectedly")
+    def commit(self): pass
+    def rollback(self): pass
+    def close(self): pass
+
+
+def test_a_page_survives_postgres_dying_during_it(pg_down, monkeypatch):
+    monkeypatch.setattr(db, "PostgresDB", DiesMidRequest)
+    monkeypatch.setattr(db, "psycopg", psycopg, raising=False)
+    assert flask_app.test_client().get("/home").status_code == 200
+    assert db.using_fallback()

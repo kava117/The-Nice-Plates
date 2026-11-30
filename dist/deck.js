@@ -4204,7 +4204,14 @@
     };
     if (slide.dataset.slide === "title") chord = play([{ midi: [50, 57, 62, 66, 69], q: 6 }], 60, { gain: 0.28, ring: 2.2 });
   }
+  var LIVE = "https://the-nice-plates-gmgx.onrender.com/healthz";
+  var warm = () => {
+    if (!navigator.webdriver) fetch(LIVE, { mode: "no-cors", cache: "no-store" }).catch(() => {
+    });
+  };
   window.addEventListener("load", () => {
+    warm();
+    setInterval(warm, 4 * 60 * 1e3);
     Reveal.initialize({
       width: 1920,
       height: 1080,

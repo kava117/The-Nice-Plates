@@ -66,7 +66,14 @@ function activate(slide) {
   if (slide.dataset.slide === 'title') chord = play([{ midi: [50, 57, 62, 66, 69], q: 6 }], 60, { gain: 0.28, ring: 2.2 });   // the question lands on a quiet D major chord
 }
 
+// While the deck is open, visit the live site every 4 minutes: Render's free server sleeps after
+// 15 idle minutes and then takes about 50 s to wake, so this has it awake before the live demo.
+// Skipped in the test browser (audit, backup) so checks never touch the live site.
+const LIVE = 'https://the-nice-plates-gmgx.onrender.com/healthz';
+const warm = () => { if (!navigator.webdriver) fetch(LIVE, { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); };
+
 window.addEventListener('load', () => {
+  warm(); setInterval(warm, 4 * 60 * 1000);
   Reveal.initialize({
     width: 1920, height: 1080, margin: 0, minScale: 0.1, maxScale: 3,
     center: false, hash: true, controls: false, progress: false, slideNumber: false,

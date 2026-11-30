@@ -59,13 +59,27 @@ def seed_starter_pieces():
             with open(os.path.join(app.static_folder, file), "rb") as f:
                 database.addPiece(database.starterUser(), title, composer, xml=f.read())
 
+def seed_pieces():
+    if not database.getPieces(database.demoUser()):   # free hosting wipes the disk on restart: keep one piece to try
+        with open(os.path.join(app.static_folder, "AirOnG.musicxml"), "rb") as f:
+            database.addPiece(database.demoUser(), "Air", "J. S. Bach", xml=f.read())
+    seed_starter_pieces()
+
+def seed_fallback():
+    """Postgres is down: the local fallback file gets the starter pieces, and so does the
+    Sample User, so anyone who lands on the site can open Ode to Joy at once."""
+    seed_starter_pieces()
+    if not database.getPieces(database.demoUser()):
+        database.copyStarterPieces(database.demoUser())
+
+database.on_fallback = seed_fallback
+database.on_reconnect = seed_pieces
+
 with app.app_context():
     database.init_db()
     database.migrate()
-    air = lambda uid: database.addPiece(uid, "Air", "J. S. Bach", xml=open(app.static_folder + "/AirOnG.musicxml", "rb").read())
-    if not database.getPieces(database.demoUser()):   # free hosting wipes the disk on restart: keep one piece to try
-        air(database.demoUser())
-    seed_starter_pieces()
+    seed_pieces()
+    database.pg_ready = database.POSTGRES and not database.using_fallback()
 
 #handles logging in/out and passing credentials when required
 login_manager = LoginManager(app)

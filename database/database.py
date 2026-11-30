@@ -1,4 +1,4 @@
-import os, re, sqlite3, uuid
+import logging, os, re, sqlite3, threading, time, uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -98,13 +98,99 @@ class PostgresDB:
             POOL.putconn(self.conn)   # back to the pool, not closed
 
 #helper to get the database and enable references (foreign keys) properly
-def connect():
-    if POSTGRES:
-        return PostgresDB()
-    db = sqlite3.connect(DB_NAME)
+# If Postgres can't be reached, pages are served from a local SQLite file (FALLBACK_DB) with the
+# starter pieces, so the site keeps working. A background probe retries Postgres every
+# PG_RETRY_SECONDS and switches back when it answers. Fallback rows start at id 1e9 so a
+# login cookie from one database never matches a user in the other.
+FALLBACK_DB = os.environ.get("FALLBACK_DB", "fallback.db")
+PG_RETRY_SECONDS = 30
+on_fallback = None            # app.py sets these: the pieces for the fallback file,
+on_reconnect = None           # and for Postgres if the process started during an outage
+pg_ready = False              # app.py sets this once the tables exist in Postgres
+_tl = threading.local()       # .pg: use Postgres (setting it up); .preparing: filling the fallback file
+_pg_down_until = 0.0          # 0 while Postgres answers
+_probing = False
+_fallback_ready = False
+_fallback_lock = threading.RLock()
+log = logging.getLogger(__name__)
+
+def using_fallback():
+    return POSTGRES and _pg_down_until != 0
+
+def _mark_down():
+    global _pg_down_until
+    if _pg_down_until == 0:
+        log.error("Postgres unreachable: serving pages from the local fallback database")
+    _pg_down_until = time.monotonic() + PG_RETRY_SECONDS
+
+def _probe():
+    global _pg_down_until, _probing
+    try:
+        with psycopg.connect(DATABASE_URL, **_PG_KWARGS) as conn:
+            conn.execute("SELECT 1")
+        _setup_postgres()
+        _pg_down_until = 0
+        log.warning("Postgres answers again: back on Postgres")
+    except Exception:
+        _pg_down_until = time.monotonic() + PG_RETRY_SECONDS
+    finally:
+        _probing = False
+
+def _setup_postgres():
+    """The process started during an outage, so the tables and pieces were only made in the fallback."""
+    global pg_ready
+    if pg_ready:
+        return
+    _tl.pg = True
+    try:
+        init_db()
+        migrate()
+        if on_reconnect:
+            on_reconnect()
+        pg_ready = True
+    finally:
+        _tl.pg = False
+
+def _sqlite(path):
+    db = sqlite3.connect(path, timeout=15)
     db.execute("PRAGMA foreign_keys = ON")
     db.row_factory = sqlite3.Row
     return db
+
+def _prepare_fallback():
+    """Tables, the id offset and the starter pieces in the fallback file, once per process."""
+    global _fallback_ready
+    with _fallback_lock:   # other threads wait here until the file is ready
+        if _fallback_ready or getattr(_tl, "preparing", False):
+            return
+        _tl.preparing = True
+        try:
+            init_db()
+            migrate()
+            with get_db() as database:
+                if not database.execute("SELECT 1 FROM sqlite_sequence WHERE name = 'Users'").fetchone():
+                    database.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('Users', 1000000000)")
+            if on_fallback:
+                on_fallback()
+            _fallback_ready = True
+        finally:
+            _tl.preparing = False
+
+def connect():
+    global _probing
+    if POSTGRES and getattr(_tl, "pg", False):
+        return PostgresDB()
+    if POSTGRES and not getattr(_tl, "preparing", False):
+        if _pg_down_until == 0:
+            try:
+                return PostgresDB()
+            except Exception:
+                _mark_down()
+        elif time.monotonic() >= _pg_down_until and not _probing:
+            _probing = True
+            threading.Thread(target=_probe, daemon=True).start()
+        _prepare_fallback()
+    return _sqlite(FALLBACK_DB if POSTGRES else DB_NAME)
 
 @contextmanager
 def get_db():
@@ -112,8 +198,13 @@ def get_db():
     try:
         yield db
         db.commit()
-    except BaseException:
-        db.rollback()
+    except BaseException as e:
+        if isinstance(db, PostgresDB) and isinstance(e, psycopg.OperationalError):
+            _mark_down()   # the connection died mid-request: the next pages use the fallback
+        try:
+            db.rollback()
+        except Exception:
+            pass
         raise
     finally:
         db.close()
@@ -135,7 +226,8 @@ MIGRATIONS = [
 def migrate():
     with get_db() as database:
         database.execute("BEGIN IMMEDIATE")
-        if POSTGRES:   # no PRAGMA user_version there: a one-row table keeps the count
+        pg = isinstance(database, PostgresDB)
+        if pg:   # no PRAGMA user_version there: a one-row table keeps the count
             database.execute("CREATE TABLE IF NOT EXISTS Schema_Version (version INTEGER NOT NULL)")
             row = database.execute("SELECT version FROM Schema_Version").fetchone()
             if row is None:
@@ -145,7 +237,7 @@ def migrate():
             version = database.execute("PRAGMA user_version").fetchone()[0]
         for i, statement in enumerate(MIGRATIONS[version:], start=version):
             database.execute(statement)
-            if POSTGRES:
+            if pg:
                 database.execute("UPDATE Schema_Version SET version = ?", (i + 1,))
             else:
                 database.execute(f"PRAGMA user_version = {i + 1}")
@@ -268,14 +360,24 @@ def getOrCreateGoogleUser(sub, name, email, email_verified=False):
         return {"id": cur.lastrowid, "name": name, "email": email}
 
 def ping():
-    """Raises unless the database answers within a few seconds (for /healthz)."""
+    """Raises unless the database answers within a few seconds (for /healthz).
+    While Postgres is down this checks the fallback file, which is what pages are using."""
+    if using_fallback():
+        with get_db() as database:
+            database.execute("SELECT 1")
+        return
     if POSTGRES:
         try:
-            with POOL.connection(timeout=5) as conn:
-                conn.execute("SELECT 1")
-        except PoolTimeout:
-            with psycopg.connect(DATABASE_URL, **_PG_KWARGS) as conn:
-                conn.execute("SELECT 1")
+            try:
+                with POOL.connection(timeout=5) as conn:
+                    conn.execute("SELECT 1")
+            except PoolTimeout:
+                with psycopg.connect(DATABASE_URL, **_PG_KWARGS) as conn:
+                    conn.execute("SELECT 1")
+        except Exception:
+            _mark_down()   # pages switch to the fallback, so the instance is still healthy
+            with get_db() as database:
+                database.execute("SELECT 1")
     else:
         with get_db() as database:
             database.execute("SELECT 1")
@@ -610,13 +712,15 @@ DEMO_EMAIL = "sample.user@example.com"
 STARTER_EMAIL = "starter.pieces@example.com"
 
 def _fixedUser(name, email):
-    where = (DATABASE_URL or DB_NAME, email)
+    fallback = using_fallback() and not getattr(_tl, "pg", False)
+    where = (FALLBACK_DB if fallback else DATABASE_URL or DB_NAME, email)
     if where not in _demo_ids:
         with get_db() as database:
             database.execute("INSERT OR IGNORE INTO Users (name, email) VALUES (?, ?)", (name, email))
-            _demo_ids[where] = database.execute(
-                "SELECT id FROM Users WHERE email = ?", (email,)
-            ).fetchone()[0]
+            uid = database.execute("SELECT id FROM Users WHERE email = ?", (email,)).fetchone()[0]
+            if isinstance(database, PostgresDB) != (where[0] != FALLBACK_DB):
+                return uid   # the database changed under us: answer, but don't cache it
+            _demo_ids[where] = uid
     return _demo_ids[where]
 
 def demoUser():
